@@ -154,7 +154,7 @@ func _build_world() -> void:
 	VISUAL_STYLE.add_key_light(world, Vector3(-45, -22, 0))
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 6.3
+	VISUAL_STYLE.frame_course(viewport, camera, 6.3, 13.5)
 	camera.position = Vector3(0, 5.1, 12.8)
 	camera.current = true
 	world.add_child(camera)

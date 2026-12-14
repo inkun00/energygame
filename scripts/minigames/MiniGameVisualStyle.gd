@@ -22,6 +22,14 @@ const WARNING_FLASH_ALPHA := 0.14
 
 static var _imported_materials: Dictionary = {}
 
+## Preserve the authored vertical framing on wide screens. When the arena
+## narrows, keep both ends of the playable course in view, even after rotation.
+static func frame_course(view: SubViewport, camera: Camera3D, height: float, width: float) -> void:
+	var fit := func() -> void:
+		camera.size = maxf(height, width * view.size.y / maxf(view.size.x, 1.0))
+	view.size_changed.connect(fit)
+	fit.call()
+
 static func place_prop(parent: Node3D, scene: PackedScene, ground: Vector3, size: Vector3) -> Node3D:
 	var prop := scene.instantiate() as Node3D
 	prop.position = ground

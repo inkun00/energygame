@@ -14,7 +14,9 @@ var web_portrait_hint := false
 func setup(game_board: GameBoardController, lobby_view: LobbyUI, arcade_hub: CanvasLayer) -> void:
 	lobby = lobby_view
 	board = game_board
-	get_window().size_changed.connect(refresh)
+	# Apply the new logical canvas after Godot finishes updating the native
+	# stretch transform. A synchronous resize can retain portrait letterboxing.
+	get_window().size_changed.connect(refresh, CONNECT_DEFERRED)
 	board.layout_state_changed.connect(refresh)
 	lobby.visibility_changed.connect(refresh)
 	lobby.portrait_layout_changed.connect(refresh)

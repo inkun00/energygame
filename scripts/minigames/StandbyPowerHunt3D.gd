@@ -159,7 +159,7 @@ func _build_world() -> void:
 	standby_led_material = _material(Color("ffc66b"), true)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 6.2
+	VISUAL_STYLE.frame_course(viewport, camera, 6.2, 13.5)
 	camera.position = Vector3(4.3, 2.9, 12.0)
 	camera.current = true
 	world.add_child(camera)

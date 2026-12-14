@@ -12,6 +12,7 @@ const MOTION = preload("res://scripts/minigames/ArcadeMotionLayer.gd")
 var calm := CheckButton.new()
 var round_art := ART.new()
 var guide_art := ART.new()
+var guide_heading := BoxContainer.new()
 const UI = preload("res://scripts/ui/CommercialUI.gd")
 const SOLAR_PANEL_DASH = preload("res://scripts/minigames/SolarPanelDash3D.gd")
 const WIND_TURBINE_PILOT = preload("res://scripts/minigames/WindTurbinePilot3D.gd")
@@ -324,6 +325,8 @@ func _fit_arcade_layout() -> void:
 	dimmer.color = Color("071d27") if narrow else Color("03151fe8")
 	card.offset_top = inset
 	card.offset_bottom = -inset
+	guide_heading.vertical = narrow
+	guide_heading.add_theme_constant_override("separation", 4 if narrow else 12)
 	guide_controls_container.columns = 1 if narrow else 2
 	guide_start_button.custom_minimum_size.y = 80 if narrow else 48
 	guide_practice_button.custom_minimum_size.y = 80 if narrow else 48
@@ -870,7 +873,9 @@ func _build_guide_ui() -> void:
 	guide_panel.add_child(content)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
-	content.add_child(header)
+	content.add_child(guide_heading)
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	guide_heading.add_child(header)
 	guide_art.custom_minimum_size = Vector2(48,48)
 	header.add_child(guide_art)
 	guide_title_label = Label.new()
@@ -878,21 +883,27 @@ func _build_guide_ui() -> void:
 	guide_title_label.add_theme_font_size_override("font_size", 26)
 	guide_title_label.add_theme_color_override("font_color", UI.GOLD)
 	header.add_child(guide_title_label)
+	# Let the title and the actions wrap as two groups on a phone. The
+	# dynamically changing readiness text must not grow the full dialog.
+	var options := HBoxContainer.new()
+	options.add_theme_constant_override("separation",10)
+	guide_heading.add_child(options)
 	guide_badge_label = Label.new()
 	guide_badge_label.add_theme_font_size_override("font_size", 16)
 	guide_badge_label.add_theme_color_override("font_color", UI.TEXT_MUTED)
-	header.add_child(guide_badge_label)
+	guide_badge_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.add_child(guide_badge_label)
 	calm.text = "효과 줄이기"
 	calm.custom_minimum_size.y = 44
 	calm.add_theme_font_size_override("font_size",16)
 	calm.set_pressed_no_signal(MOTION.motion_limited())
 	calm.toggled.connect(_toggle_motion)
-	header.add_child(calm)
+	options.add_child(calm)
 	if standalone_mode:
 		var back := _make_button("종목 선택", UI.TEAL_DARK)
 		back.custom_minimum_size = Vector2(112, 48)
 		back.pressed.connect(func(): standalone_menu_requested.emit())
-		header.add_child(back)
+		options.add_child(back)
 	guide_objective_label = Label.new()
 	guide_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	guide_objective_label.add_theme_font_size_override("font_size", 18)

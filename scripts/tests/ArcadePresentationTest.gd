@@ -35,7 +35,9 @@ func _run() -> void:
 	var hub = load("res://scripts/ui/StandaloneMiniGames.gd").new()
 	root.add_child(hub)
 	var ui = hub.modal
-	for dims in [Vector2i(1280,720), Vector2i(1024,600)]:
+	var phone := "--portrait" in OS.get_cmdline_user_args()
+	if phone: Input.emulate_touch_from_mouse = true
+	for dims in ([Vector2i(680,1472)] if phone else [Vector2i(1280,720),Vector2i(1024,600)]):
 		root.size = dims
 		root.content_scale_size = dims
 		hub.open_request("hub")
@@ -54,7 +56,8 @@ func _run() -> void:
 			hub._start_game(id)
 			await process_frame
 			await shot("guide")
-			check(ui.guide_start_button.get_global_rect().end.y <= dims.y, "guide bottom")
+			for control in [ui.guide_start_button,ui.guide_practice_button,ui.calm,ui.guide_title_label]:
+				check(Rect2(Vector2.ZERO,Vector2(dims)).encloses(control.get_global_rect()),"guide "+control.name+" fits")
 			var layer = ui._current_arcade().get_node("WorldMotion")
 			ui.calm.button_pressed = true
 			check(layer.reduced and ui.round_fx.reduced_motion, "motion setting")
@@ -88,10 +91,16 @@ func _run() -> void:
 			if id == "heat_leak": check("34°C" in ui.heat_arcade.temperature_label.text,"outdoor temperature in HUD")
 			if id == "grid_balance": check(ui.grid_arcade.demand_bar.value > 0,"demand on entry")
 			await shot("play")
+			if id in ["battery_relay","energy_sort","heat_leak","standby_hunt"]:
+				var view: SubViewport = ui._current_arcade().viewport
+				var span := view.get_camera_3d().size * view.size.x / view.size.y
+				check(span >= (16.7 if id == "heat_leak" else 13.4), "course fits camera")
 			if capture and dims.x == 1280:
 				await _exercise_effect(ui,id)
 			check(ui.timer_bar.is_visible_in_tree() and ui.score_label.is_visible_in_tree(), "score and time restored")
 			check(ui.goal_label.get_global_rect().end.y <= dims.y, "goal clipped")
+			if phone:
+				check(ui.touch_controls.is_visible_in_tree() and Rect2(Vector2.ZERO,Vector2(dims)).encloses(ui.touch_controls.get_global_rect()),"touch controls within screen")
 			if id == "solar_align":
 				_miss_solar(ui)
 				check(not "25점" in ui.feedback_label.text and ui.score==0 and ui.round_fx.points_left==0,"zero floor")

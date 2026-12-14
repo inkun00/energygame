@@ -823,7 +823,7 @@ func _update_visuals() -> void:
 		var where := "후진 %.1f칸" % absf(distance) if distance < -float(next["reach"]) else "앞으로 %.1f칸" % maxf(0.0, distance)
 		next_stop_label.text = "학교 · " + where if bool(next["school"]) else "다음 정류장 · %s · 대기 %d명 / 뛰는 중 %d명" % [where, int(next["waiting"]), int(next["late"])]
 		var aligned := absf(distance) <= float(next["reach"])
-		service_label.text = (MINIGAME_INPUT.hint("eco_commute", "중앙 맞음 · S 정차") if absf(bus_speed) > STOP_SPEED_LIMIT else ("학교 자동 하차" if bool(next["school"]) else MINIGAME_INPUT.hint("eco_commute", "정차 완료 · Space"))) if aligned else "차량 ▼를 정차선 안으로"
+		service_label.text = (MINIGAME_INPUT.hint("eco_commute", "중앙 맞음 · S 정차") if absf(bus_speed) > STOP_SPEED_LIMIT else ("학교 자동 하차" if bool(next["school"]) else MINIGAME_INPUT.hint("eco_commute", "정차 완료 · Space"))) if aligned else "▼를 정차선 안에"
 	else:
 		next_stop_label.text = "앞으로 달려 다음 구간으로 가요"
 		service_label.text = MINIGAME_INPUT.hint("eco_commute", "D 전진")
