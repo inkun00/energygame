@@ -508,6 +508,7 @@ func _draw_circuit_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vec
 	var hue := Color("8df3bc") if kind == &"cut" or kind == &"steady" else Color("ff9c69")
 	hue.a = alpha
 	var middle := a.lerp(b, 0.5)
+	if kind == &"cut": ink.plume(middle,t,hue,&"electric")
 	var gap := (4.5 + 6.0 * t) if cut else 0.0
 	for side in [-1.0, 1.0]:
 		var tip: Vector2 = middle + Vector2.RIGHT * side * gap

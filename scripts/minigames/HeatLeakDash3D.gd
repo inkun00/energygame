@@ -186,7 +186,6 @@ func _build_world() -> void:
 		cool_air.append(puff)
 	var sun := _sphere(world, Vector3(7.25, 4.15, -1.0), 0.42, Color("ffd45f"), true)
 	sun.name = "SummerSun"
-	_label3d(world, "무더운 여름 34°C", Vector3(5.85, 3.75, -0.55), Color("ffe0a1"))
 
 func _build_window(index: int) -> void:
 	var x := float(WINDOW_X[index])
@@ -240,7 +239,7 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	VISUAL_STYLE.style_hero(hero)
 
 func _build_overlay() -> void:
-	temperature_label = _overlay_label(Vector2(20, 9), Vector2(300, 42), "실내 24.0°C", Color("fff0bf"), 22)
+	temperature_label = _overlay_label(Vector2(20, 9), Vector2(300, 42), "실내 24.0°C  ·  밖 34°C", Color("fff0bf"), 20)
 	leak_label = _overlay_label(Vector2(330, 9), Vector2(630, 42), "열린 창문 3개", Color("a8eaff"), 22)
 	heater_label = _overlay_label(Vector2(655, 9), Vector2(940, 42), "냉방 +1.4/초", Color("ffd2a4"), 20)
 	preview_label = _overlay_label(Vector2(170, 43), Vector2(650, 73), "", Color("fff0bf"), 18)
@@ -361,7 +360,7 @@ func _try_close() -> void:
 	var pane: AABB = closest["closed_bounds"]
 	motion.mark(&"seal", Vector3(pane.position.x, pane.end.y, pane.end.z), Vector3(pane.end.x, pane.position.y, pane.end.z), 0.96)
 	arcade_event.emit(points, true, "창문을 닫아 더운 공기를 막았어요. 에어컨이 쓰는 전기가 줄어요.", true)
-	_notice("창문 닫기 +%d점 · 전기 사용 %.1f → %.1f/초" % [points, usage_before_close, usage_after_close])
+	_notice("창문 닫기 · 전기 사용 %.1f → %.1f/초" % [usage_before_close, usage_after_close])
 	flash.color = Color(Color("8af2ae"), VISUAL_STYLE.SUCCESS_FLASH_ALPHA)
 	flash_remaining = 0.20
 	_update_overlay()
@@ -381,6 +380,7 @@ func _draw_window_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vect
 			var back := (path[-2] - tip).normalized()
 			ink.stroke([tip + back.rotated(-0.62)*4, tip, tip + back.rotated(0.62)*4], hot, 1.7)
 	elif kind == &"seal":
+		ink.plume(a.lerp(b,0.5),clampf((t-0.32)*1.47,0,1),Color("b9faff"),&"breeze")
 		var cool := Color(Color("96efff"), alpha)
 		var shut := clampf(t * 2.4, 0.0, 1.0)
 		for side in [0, 1]:
@@ -476,7 +476,7 @@ func _notice(message: String) -> void:
 	notice_remaining = 1.9
 
 func _update_overlay() -> void:
-	temperature_label.text = "실내 %.1f°C" % room_temperature
+	temperature_label.text = "실내 %.1f°C  ·  밖 34°C" % room_temperature
 	leak_label.text = "열린 창문 %d개" % _open_window_count()
 	heater_label.text = "전기 사용 %.1f/초" % (BASE_COOLING_USE + OPEN_WINDOW_USE * float(_open_window_count()))
 	cooling_use_bar.value = BASE_COOLING_USE + OPEN_WINDOW_USE * float(_open_window_count())

@@ -877,6 +877,7 @@ func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Ve
 	var tint := Color(1.0, 1.0, 1.0, alpha)
 	var gate := action_fx.project(Vector3(-0.65, GATE_Y[cue_gate], 0.86))
 	var runner := action_fx.project(turbine.global_position)
+	if kind == &"release": action_fx.plume(runner,clampf((t-0.24)*1.32,0,1),Color("a5f4ff") * tint,&"spray")
 	var aqua := Color("66e6fa") * tint
 	var foam := Color("e1fff3") * tint
 	if kind != &"release":

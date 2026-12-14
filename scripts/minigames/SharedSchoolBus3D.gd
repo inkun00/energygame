@@ -2,6 +2,7 @@ extends SubViewportContainer
 class_name SharedSchoolBus3D
 const MINIGAME_INPUT = preload("res://scripts/minigames/MiniGameInput.gd")
 const VISUAL_STYLE = preload("res://scripts/minigames/MiniGameVisualStyle.gd")
+const VERGE_TREES := [preload("res://assets/models/village/broadleaf.glb"),preload("res://assets/models/village/broadleaf_lime.glb")]
 const MotionLayer = preload("res://scripts/minigames/ArcadeMotionLayer.gd")
 var motion := MotionLayer.new()
 var brake_motion_active := false
@@ -327,6 +328,19 @@ func _build_segment(index: int) -> Dictionary:
 	var group := Node3D.new()
 	group.name = "RouteSegment%d" % index
 	world.add_child(group)
+	# The distant verge is part of the road segment, so it follows the road
+	# during reversals and is recycled with its stops. No traffic or RNG.
+	var edge := -20.0 if index == 0 else 0.0
+	var span := SEGMENT_LENGTH - edge
+	var center := start_x + edge + span*0.5
+	_box(group, Vector3(center,-0.48,2.0),Vector3(span,0.42,28.0),Color("6baf80"))
+	_box(group, Vector3(center,0.10,2.63),Vector3(span,0.30,0.18),Color("b2d1c9"))
+	for i in range(-4 if index == 0 else 0,12):
+		var x := start_x + 5.0*i + 1.0
+		var tree := VISUAL_STYLE.place_prop(group,VERGE_TREES[absi(i)%2],Vector3(x,-0.27,4.4),Vector3.ONE*(0.73+0.09*(i%3)))
+		tree.rotation_degrees.y = float(i*53)
+		_box(group,Vector3(x+1.3,-0.23,3.5),Vector3(0.7,0.03,0.11),Color("aacb77"))
+		_box(group,Vector3(x+1.8,-0.23,3.9),Vector3(0.42,0.03,0.11),Color("aacb77"))
 	_box(group, Vector3(start_x + SEGMENT_LENGTH * 0.5, -0.22, -1.1), Vector3(SEGMENT_LENGTH, 0.34, 6.0), VISUAL_STYLE.FIELD)
 	_box(group, Vector3(start_x + SEGMENT_LENGTH * 0.5, -0.03, 1.1), Vector3(SEGMENT_LENGTH, 0.10, 2.45), VISUAL_STYLE.ROAD)
 	# The waiting/running pupils share a continuous raised pavement. It also
@@ -672,6 +686,7 @@ func _draw_route_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vecto
 		ink.stroke([foot - direction * 1.5, foot + direction * 1.3], tint, 2.8)
 		ink.draw_circle(foot + direction * 3.9, 1.2, tint, true, -1, true)
 	if kind == &"arrive" and t > 0.34:
+		ink.plume(b,(t-0.34)/0.66,Color("ffe273"),&"confetti")
 		var peak := b + Vector2.UP * 6
 		for i in range(5):
 			var ray := Vector2.UP.rotated((i - 2) * 0.48)

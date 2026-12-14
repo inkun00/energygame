@@ -7,6 +7,11 @@ signal standalone_replay_requested
 signal standalone_menu_requested
 signal standalone_records_requested
 
+const ART = preload("res://scripts/ui/ArcadeArt.gd")
+const MOTION = preload("res://scripts/minigames/ArcadeMotionLayer.gd")
+var calm := CheckButton.new()
+var round_art := ART.new()
+var guide_art := ART.new()
 const UI = preload("res://scripts/ui/CommercialUI.gd")
 const SOLAR_PANEL_DASH = preload("res://scripts/minigames/SolarPanelDash3D.gd")
 const WIND_TURBINE_PILOT = preload("res://scripts/minigames/WindTurbinePilot3D.gd")
@@ -131,6 +136,8 @@ var heat_arcade: SubViewportContainer
 func _ready() -> void:
 	_build_ui()
 	round_fx.arena = arena_panel
+	round_fx.timer = timer_bar
+	round_fx.feedback = feedback_label
 	add_child(round_fx)
 	if standalone_mode:
 		MiniGameRecords.records_changed.connect(_show_arcade_record)
@@ -171,6 +178,8 @@ func _build_ui() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
+	round_art.custom_minimum_size = Vector2(38,38)
+	header.add_child(round_art)
 	title_label = Label.new()
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_label.add_theme_font_size_override("font_size", 27)
@@ -189,6 +198,7 @@ func _build_ui() -> void:
 	content.add_child(objective_label)
 
 	var status_row := HBoxContainer.new()
+	status_row.name = "ClockRow"
 	status_row.add_theme_constant_override("separation", 14)
 	content.add_child(status_row)
 	timer_label = Label.new()
@@ -197,16 +207,21 @@ func _build_ui() -> void:
 	status_row.add_child(timer_label)
 	timer_bar = ProgressBar.new()
 	timer_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	timer_bar.custom_minimum_size = Vector2(0, 28)
+	timer_bar.custom_minimum_size = Vector2(0, 14)
+	timer_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	timer_bar.show_percentage = false
 	timer_bar.max_value = 20.0
 	timer_bar.add_theme_stylebox_override("background", UI.progress_background())
 	timer_bar.add_theme_stylebox_override("fill", UI.progress_fill(UI.TEAL))
 	status_row.add_child(timer_bar)
+	round_fx.points_slot = Control.new()
+	round_fx.points_slot.custom_minimum_size = Vector2(154,32)
+	round_fx.points_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_child(round_fx.points_slot)
 	score_label = Label.new()
-	score_label.custom_minimum_size = Vector2(210, 34)
+	score_label.custom_minimum_size = Vector2(145, 34)
 	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	score_label.add_theme_font_size_override("font_size", 23)
+	score_label.add_theme_font_size_override("font_size", 24)
 	score_label.add_theme_color_override("font_color", Color("ffe06b"))
 	status_row.add_child(score_label)
 	status_row.add_child(demonstration)
@@ -284,15 +299,18 @@ func _build_ui() -> void:
 		standalone_actions.add_theme_constant_override("separation", 16)
 		standalone_actions.visible = false
 		content.add_child(standalone_actions)
-		var replay_button := _make_button("↻ 다시 플레이", Color("2a9b70"))
+		var replay_button := _make_button("다시 플레이", Color("2a9b70"))
+		UI.apply_primary_button(replay_button)
 		replay_button.custom_minimum_size = Vector2(164, 52)
 		replay_button.pressed.connect(func(): standalone_replay_requested.emit())
 		standalone_actions.add_child(replay_button)
 		standalone_records_button = _make_button("명예의 전당", UI.GOLD_DARK)
+		UI.apply_secondary_button(standalone_records_button)
 		standalone_records_button.custom_minimum_size = Vector2(160, 52)
 		standalone_records_button.pressed.connect(func(): standalone_records_requested.emit())
 		standalone_actions.add_child(standalone_records_button)
 		var menu_button := _make_button("다른 미니게임", Color("287ca8"))
+		UI.apply_secondary_button(menu_button)
 		menu_button.custom_minimum_size = Vector2(164, 52)
 		menu_button.pressed.connect(func(): standalone_menu_requested.emit())
 		standalone_actions.add_child(menu_button)
@@ -313,7 +331,7 @@ func _fit_arcade_layout() -> void:
 	goal_label.add_theme_font_size_override("font_size", 23 if narrow else 17)
 	feedback_label.add_theme_font_size_override("font_size", 22 if narrow else 17)
 	guide_objective_label.add_theme_font_size_override("font_size", 24 if narrow else 18)
-	guide_rewards_label.add_theme_font_size_override("font_size", 18 if narrow else 13)
+	guide_rewards_label.add_theme_font_size_override("font_size", 18 if narrow else 15)
 	guide_title_label.add_theme_font_size_override("font_size", 32 if narrow else 26)
 	var content := card.get_node("ContentBox") as VBoxContainer
 	content.add_theme_constant_override("separation", 14 if narrow else 6)
@@ -533,7 +551,27 @@ func _on_minigame_started(data: Dictionary) -> void:
 	practice_actions.visible = false
 	game_data = data.duplicate(true)
 	game_id = str(game_data.get("id", "solar_align"))
-	round_fx.reset(Color(str(game_data.get("accent", "#91f6cc"))))
+	timer_bar.get_parent().show()
+	round_art.setup(game_id)
+	guide_art.setup(game_id)
+	var accent := round_art.hue
+	card.add_theme_stylebox_override("panel", UI.padded_panel(Color("091a2d"),Color(accent,0.68),12.0,18))
+	guide_panel.add_theme_stylebox_override("panel",UI.padded_panel(Color("0d2138"),Color("193554"),10.0,14))
+	arena_panel.get_theme_stylebox("panel").bg_color = Color("061427")
+	arena_panel.get_theme_stylebox("panel").border_color = Color(ART.PALETTES[game_id][1])
+	timer_bar.add_theme_stylebox_override("fill",UI.progress_fill(accent))
+	title_label.add_theme_color_override("font_color",Color.WHITE)
+	guide_title_label.add_theme_color_override("font_color",Color.WHITE)
+	guide_objective_label.add_theme_color_override("font_color",accent.lightened(0.4))
+	feedback_label.add_theme_stylebox_override("normal",UI.padded_panel(Color("142d46"),Color("142d46"),4.0,8))
+	feedback_label.add_theme_color_override("font_color",Color("daefff"))
+	lesson_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	submission_label.show()
+	objective_label.hide()
+	lesson_label.hide()
+	goal_label.show()
+	arena.add_theme_constant_override("separation",8)
+	round_fx.reset(accent)
 	if standalone_mode:
 		var history := MiniGameRecords.get_board(game_id)
 		best_to_beat = int(history.personal_best) if history.has_personal_best else -1
@@ -629,6 +667,8 @@ func _begin_local_round() -> void:
 		_finish_practice(false)
 	round_started_locally = true
 	round_fx.start_round()
+	timer_label.text = "%02d초" % ceili(duration)
+	submission_label.visible = not standalone_mode
 	round_start_msec = Time.get_ticks_msec()
 	round_pause_msec = -1
 	objective_label.visible = false
@@ -700,6 +740,9 @@ func _on_minigame_finished(results: Array) -> void:
 			_refresh_score()
 			break
 	_build_results(results)
+	timer_bar.get_parent().hide()
+	mode_label.text = "이번 판 결과"
+	submission_label.show()
 	objective_label.visible = false
 	lesson_label.visible = true
 	goal_label.visible = false
@@ -799,7 +842,7 @@ func _set_arcades_running(running_state: bool) -> void:
 		get_viewport().gui_release_focus()
 	if is_instance_valid(touch_controls):
 		touch_controls.visible = running_state and not demonstration.visible and MINIGAME_INPUT.uses_touch()
-		arena_panel.custom_minimum_size.y = 290 if touch_controls.visible else 400
+		arena_panel.custom_minimum_size.y = 290 if touch_controls.visible else 324
 	var arcades := [
 		solar_arcade, wind_arcade, grid_arcade, standby_arcade,
 		hydro_arcade, sort_arcade, battery_arcade, commute_arcade, heat_arcade
@@ -809,7 +852,7 @@ func _set_arcades_running(running_state: bool) -> void:
 			# The modal owns the shared simulation clock; children must not run twice.
 			arc.set_process(false)
 			arc.set_physics_process(false)
-			arc.custom_minimum_size.y = 274 if touch_controls.visible else 384
+			arc.custom_minimum_size.y = 274 if touch_controls.visible else 308
 			if arc.has_method("set_running"):
 				arc.call("set_running", running_state)
 			elif "running" in arc:
@@ -828,15 +871,23 @@ func _build_guide_ui() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	content.add_child(header)
+	guide_art.custom_minimum_size = Vector2(48,48)
+	header.add_child(guide_art)
 	guide_title_label = Label.new()
 	guide_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	guide_title_label.add_theme_font_size_override("font_size", 26)
 	guide_title_label.add_theme_color_override("font_color", UI.GOLD)
 	header.add_child(guide_title_label)
 	guide_badge_label = Label.new()
-	guide_badge_label.add_theme_font_size_override("font_size", 14)
+	guide_badge_label.add_theme_font_size_override("font_size", 16)
 	guide_badge_label.add_theme_color_override("font_color", UI.TEXT_MUTED)
 	header.add_child(guide_badge_label)
+	calm.text = "효과 줄이기"
+	calm.custom_minimum_size.y = 44
+	calm.add_theme_font_size_override("font_size",16)
+	calm.set_pressed_no_signal(MOTION.motion_limited())
+	calm.toggled.connect(_toggle_motion)
+	header.add_child(calm)
 	if standalone_mode:
 		var back := _make_button("종목 선택", UI.TEAL_DARK)
 		back.custom_minimum_size = Vector2(112, 48)
@@ -962,9 +1013,10 @@ func _create_control_row(key_text: String, action_text: String) -> HBoxContainer
 
 	var key_badge := PanelContainer.new()
 	var key_style := StyleBoxFlat.new()
-	key_style.bg_color = Color("143b47")
-	key_style.border_color = Color("388399")
+	key_style.bg_color = Color("1b3756")
+	key_style.border_color = Color(guide_art.hue,0.72)
 	key_style.set_border_width_all(1)
+	key_style.border_width_bottom = 3
 	key_style.set_corner_radius_all(6)
 	key_style.content_margin_left = 12
 	key_style.content_margin_right = 12
@@ -975,7 +1027,7 @@ func _create_control_row(key_text: String, action_text: String) -> HBoxContainer
 
 	var key_lbl := Label.new()
 	key_lbl.text = key_text
-	key_lbl.add_theme_font_size_override("font_size", 22 if size.y > size.x else 15)
+	key_lbl.add_theme_font_size_override("font_size", 22 if size.y > size.x else 16)
 	key_lbl.add_theme_color_override("font_color", Color("ffffff"))
 	key_badge.add_child(key_lbl)
 
@@ -989,7 +1041,7 @@ func _create_control_row(key_text: String, action_text: String) -> HBoxContainer
 	action_lbl.text = action_text
 	action_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	action_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	action_lbl.add_theme_font_size_override("font_size", 21 if size.y > size.x else 15)
+	action_lbl.add_theme_font_size_override("font_size", 21 if size.y > size.x else 16)
 	action_lbl.add_theme_color_override("font_color", Color("d5f1ed"))
 	row.add_child(action_lbl)
 
@@ -1008,6 +1060,7 @@ func _show_guide_popup() -> void:
 		var local_index := _local_player_index()
 		var player_data: Dictionary = GameManager.players[local_index] if local_index >= 0 and local_index < GameManager.players.size() else {}
 		guide_preview.call("configure", current.get_script(), game_id, player_data, 20260921)
+	_apply_motion_preference()
 	if is_instance_valid(guide_panel):
 		guide_panel.visible = true
 	if is_instance_valid(guide_start_button):
@@ -1048,6 +1101,7 @@ func _start_practice(automatic: bool = false) -> void:
 	practice_arcade.connect("arcade_event", _on_practice_event)
 	GameManager.set_local_minigame_practice(round_id, true)
 	practice_active = true
+	round_fx.points_slot.hide()
 	mode_label.text = "조작 연습"
 	practice_elapsed = 0.0
 	practice_completed_at = -1.0
@@ -1101,6 +1155,7 @@ func _finish_practice(show_guide: bool = true) -> void:
 	_disconnect_practice()
 	practice_active = false
 	practice_completed_at = -1.0
+	round_fx.reset(round_art.hue)
 	mode_label.text = "%d초 · 전원 동시 도전" % int(duration)
 	practice_actions.visible = false
 	_set_arcades_running(false)
@@ -1134,6 +1189,7 @@ func _disconnect_practice() -> void:
 		demonstration.hide()
 	if is_instance_valid(timer_bar):
 		timer_bar.show()
+		round_fx.points_slot.show()
 		score_label.show()
 	if is_instance_valid(practice_arcade) and practice_arcade.is_connected("arcade_event", _on_practice_event):
 		practice_arcade.disconnect("arcade_event", _on_practice_event)
@@ -1145,8 +1201,25 @@ func _on_practice_event(points: int, success: bool, message: String, count_corre
 	if not practice_active:
 		return
 	practice_plan.record(points, success, count_correct, practice_arcade)
+	round_fx.judgement(success)
 	feedback_label.text = message
 	feedback_label.add_theme_color_override("font_color", UI.SUCCESS if success else UI.GOLD)
+
+func _toggle_motion(value: bool) -> void:
+	MOTION.preference = int(value)
+	_apply_motion_preference()
+
+func _apply_motion_preference() -> void:
+	var limited := MOTION.motion_limited()
+	calm.set_pressed_no_signal(limited)
+	round_fx.reduced_motion = limited
+	for scene in [_current_arcade(),guide_preview.arcade]:
+		if not is_instance_valid(scene): continue
+		var layer := scene.get_node_or_null("WorldMotion") as MOTION
+		if is_instance_valid(layer):
+			layer.reduced = limited
+		var flash: Variant = scene.get("flash")
+		if flash is ColorRect: flash.modulate.a = 0 if limited else 1
 
 func _build_mode() -> void:
 	_clear_arena()
@@ -1161,6 +1234,7 @@ func _build_mode() -> void:
 		"eco_commute": _build_eco_commute()
 		"heat_leak": _build_heat_leak()
 		_: _build_solar_align()
+	_apply_motion_preference()
 
 func _clear_arena() -> void:
 	finishing_animation = false
@@ -1462,25 +1536,29 @@ func _update_mode(delta: float) -> void:
 			pass
 
 func _register_success(points: int, message: String, count_correct: bool = true) -> void:
+	round_fx.judgement(true)
+	var shown := mini(GameManager.MINIGAME_SCORE_LIMIT - score,points)
 	score = mini(GameManager.MINIGAME_SCORE_LIMIT, score + points)
 	if count_correct:
 		correct += 1
 		streak += 1
 		best_streak = maxi(best_streak, streak)
-	feedback_label.text = "%s%s%s" % [message, "  ·  +%d점" % points if points > 0 else "", "  ·  목표 행동 ×%d" % streak if count_correct and streak >= 2 else ""]
+	feedback_label.text = "%s%s%s" % [message, "  ·  +%d점" % shown if shown > 0 else "", "  ·  목표 행동 ×%d" % streak if count_correct and streak >= 2 else ""]
 	feedback_label.add_theme_color_override("font_color", Color("83f2b6"))
-	_track_learning_event(true, points, count_correct)
+	_track_learning_event(true, points, count_correct, shown)
 	_refresh_score()
 
 func _register_miss(penalty: int, message: String) -> void:
+	round_fx.judgement(false)
+	var shown := mini(score,penalty)
 	score = maxi(0, score - penalty)
 	streak = 0
-	feedback_label.text = message + ("  ·  -%d점" % penalty if penalty > 0 else "")
+	feedback_label.text = message + ("  ·  -%d점" % shown if shown > 0 else "")
 	feedback_label.add_theme_color_override("font_color", Color("ffb28e"))
-	_track_learning_event(false, penalty, false)
+	_track_learning_event(false, penalty, false, shown)
 	_refresh_score()
 
-func _track_learning_event(success: bool, points: int, count_correct: bool) -> void:
+func _track_learning_event(success: bool, points: int, count_correct: bool, displayed: int = -1) -> void:
 	if game_id == "solar_align" and not success and points == 25:
 		learning_counts["solar_wrong"] = int(learning_counts.get("solar_wrong", 0)) + 1
 	elif game_id == "wind_rhythm":
@@ -1499,13 +1577,14 @@ func _track_learning_event(success: bool, points: int, count_correct: bool) -> v
 			learning_counts["battery_supplied"] = int(learning_counts.get("battery_supplied", 0)) + 1
 	elif game_id == "heat_leak" and not success:
 		learning_counts["closed_window_misses"] = int(learning_counts.get("closed_window_misses", 0)) + 1
-	_show_learning_cue(success, points, count_correct)
+	_show_learning_cue(success, points, count_correct, displayed)
 
-func _show_learning_cue(success: bool, points: int, count_correct: bool) -> void:
+func _show_learning_cue(success: bool, points: int, count_correct: bool, displayed: int = -1) -> void:
 	var cue: String = LEARNING_FEEDBACK.live_line(game_id, success, points, count_correct, _learning_metrics_snapshot())
 	if not cue.is_empty():
 		lesson_label.text = "방금 선택  |  " + cue
 		if round_started_locally and not submitted and game_id != "energy_sort":
+			points = points if displayed < 0 else displayed
 			feedback_label.text = cue + ("  +%d점" % points if success and points > 0 else "  -%d점" % points if not success and points > 0 else "")
 	_refresh_goal_progress()
 
@@ -1561,7 +1640,7 @@ func _learning_metrics_snapshot() -> Dictionary:
 
 func _refresh_score() -> void:
 	if score_label:
-		score_label.text = "점수  %04d" % score
+		score_label.text = "점수   %d" % score
 	if active and round_started_locally and not submitted and not practice_active:
 		round_fx.score_changed(score, streak)
 		if standalone_mode and best_to_beat >= 0:
@@ -1623,25 +1702,45 @@ func _submission_stats() -> Dictionary:
 
 func _build_results(results: Array) -> void:
 	_clear_arena()
-	var heading := _arena_label("이번 판 순위  ·  AI 친구와 나" if standalone_mode else "미니게임 순위 · 에너지 보너스", 24, Color("ffe06b"))
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var podium := HBoxContainer.new()
+	podium.name = "Podium"
+	podium.alignment = BoxContainer.ALIGNMENT_CENTER
+	podium.add_theme_constant_override("separation",18)
+	arena.add_child(podium)
+	var medallion := ART.new()
+	medallion.setup(game_id,true)
+	medallion.custom_minimum_size = Vector2(92,92)
+	podium.add_child(medallion)
+	var overview := VBoxContainer.new()
+	overview.alignment = BoxContainer.ALIGNMENT_CENTER
+	podium.add_child(overview)
+	var heading := _result_column("나의 기록",0,round_art.hue)
+	overview.add_child(heading)
+	var personal := _result_column("%d점" % score,0,Color.WHITE)
+	personal.add_theme_font_size_override("font_size",34)
+	overview.add_child(personal)
+	if not round_fx.reduced_motion:
+		medallion.call_deferred("lift",true)
 	for result_variant in results:
 		var result: Dictionary = result_variant
 		var row := PanelContainer.new()
 		var mine := int(result.get("player_idx", -1)) == _local_player_index()
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("1b454a") if mine else Color("102a34")
-		if mine and standalone_mode:
+		style.bg_color = Color("112944").lerp(round_art.hue,0.21) if mine else Color("112944")
+		if mine:
 			style.border_width_left = 4
-			style.border_color = UI.TEAL
+			style.border_color = round_art.hue
+			var place := int(result.get("rank",0))
+			heading.text = "내 순위   %d위" % place if place > 0 else "연습 기록"
+			personal.text = "%d점" % int(result.get("score",0))
 		style.set_corner_radius_all(10)
 		style.content_margin_left = 18
 		style.content_margin_right = 18
-		style.content_margin_top = 8
-		style.content_margin_bottom = 8
+		style.content_margin_top = 11
+		style.content_margin_bottom = 11
 		row.add_theme_stylebox_override("panel", style)
 		arena.add_child(row)
-		if standalone_mode and not round_fx.reduced_motion:
+		if not round_fx.reduced_motion:
 			row.modulate.a = 0.48
 			var reveal := row.create_tween()
 			reveal.tween_interval(0.055 * (arena.get_child_count() - 2))
@@ -1657,6 +1756,21 @@ func _build_results(results: Array) -> void:
 			name_label.text += "  ·  나"
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_label.clip_text = true
+		var player := int(result.get("player_idx",-1))
+		if player >= 0 and player < GameManager.players.size():
+			var icon := str(GameManager.players[player].get("char_icon",""))
+			if icon.begins_with("res://assets/") and ResourceLoader.exists(icon,"Texture2D"):
+				var avatar := TextureRect.new()
+				avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				avatar.texture = load(icon)
+				avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+				avatar.position = Vector2(0,-6)
+				avatar.size = Vector2(38,38)
+				var inset := StyleBoxEmpty.new()
+				inset.content_margin_left = 48
+				name_label.add_theme_stylebox_override("normal",inset)
+				name_label.add_child(avatar)
 		columns.add_child(name_label)
 		var score_column := _result_column("%d점" % int(result["score"]), 140, rank_color)
 		score_column.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

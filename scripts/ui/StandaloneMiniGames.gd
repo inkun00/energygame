@@ -4,6 +4,7 @@ class_name StandaloneMiniGames
 ## 로비와 웹 바로가기에서 같은 아케이드에 입장합니다.
 signal lobby_requested
 
+const ART = preload("res://scripts/ui/ArcadeArt.gd")
 const UI = preload("res://scripts/ui/CommercialUI.gd")
 const MINI_GAME_MODAL = preload("res://scenes/MiniGameModal.tscn")
 const AVAILABLE_IDS: Array[String] = ["solar_align", "wind_rhythm", "grid_balance", "standby_hunt", "hydro_gate", "energy_sort", "battery_relay", "eco_commute", "heat_leak"]
@@ -11,12 +12,12 @@ const PREVIEWS := {
 	"solar_align": "햇빛에 맞는 패널로 달려요",
 	"wind_rhythm": "발전하다 돌풍에서는 멈춰요",
 	"grid_balance": "도시 수요에 전기 공급을 맞춰요",
-	"standby_hunt": "쓰지 않는 기기의 전원을 꺼요",
+	"standby_hunt": "안 쓰는 기기의 전원을 꺼요",
 	"hydro_gate": "물을 모아 수문을 열고 닫아요",
-	"energy_sort": "다시 얻을 수 있는 에너지원을 찾아요",
-	"battery_relay": "남는 전기 저장 → 흐릴 때 공급",
+	"energy_sort": "다시 얻는 에너지원을 찾아요",
+	"battery_relay": "전기를 저장해 흐릴 때 공급해요",
 	"eco_commute": "학생을 태우고 학교에 멈춰요",
-	"heat_leak": "열린 창문을 닫아 냉방을 지켜요",
+	"heat_leak": "창문을 닫아 냉방을 지켜요",
 }
 const KEY_PREVIEWS := {
 	"solar_align": "A/D · Space", "wind_rhythm": "A/D · Space",
@@ -65,7 +66,7 @@ func open_request(requested_id: String) -> void:
 func _build_menu() -> void:
 	var background := ColorRect.new()
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.color = Color("071d28")
+	background.color = Color("050f1f")
 	add_child(background)
 	menu = PanelContainer.new()
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -73,7 +74,7 @@ func _build_menu() -> void:
 	menu.offset_top = 16
 	menu.offset_right = -24
 	menu.offset_bottom = -16
-	menu.add_theme_stylebox_override("panel", UI.padded_panel(Color("0b2833"), Color("42d6b0"), 16.0, 22))
+	menu.add_theme_stylebox_override("panel", UI.padded_panel(Color("091a2d"), Color("203b54"), 12.0, 22))
 	add_child(menu)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
@@ -81,10 +82,10 @@ func _build_menu() -> void:
 	heading_row.add_theme_constant_override("separation", 10)
 	content.add_child(heading_row)
 	var heading := Label.new()
-	heading.text = "미니게임 모드"
+	heading.text = "에너지 아케이드"
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_theme_font_size_override("font_size", 31)
-	heading.add_theme_color_override("font_color", Color("fff0a6"))
+	heading.add_theme_color_override("font_color", Color("f7fbff"))
 	heading_row.add_child(heading)
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 10)
@@ -104,7 +105,7 @@ func _build_menu() -> void:
 	lobby_button.pressed.connect(func(): lobby_requested.emit())
 	nav.add_child(lobby_button)
 	var intro := Label.new()
-	intro.text = "종목을 골라 AI 친구 3명과 도전해요. 직접 플레이한 기록으로 종목별 순위에 올라요."
+	intro.text = "9개 종목 중 하나를 골라 AI 친구 3명과 겨뤄 보세요."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.add_theme_font_size_override("font_size", 18)
 	intro.add_theme_color_override("font_color", Color("c9e5e1"))
@@ -119,7 +120,7 @@ func _build_menu() -> void:
 	cards_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cards_grid.columns = 3
 	cards_grid.add_theme_constant_override("h_separation", 14)
-	cards_grid.add_theme_constant_override("v_separation", 14)
+	cards_grid.add_theme_constant_override("v_separation", 12)
 	cards_scroll.add_child(cards_grid)
 	for game_id in AVAILABLE_IDS:
 		var definition: Dictionary = GameManager.MINIGAME_DEFINITIONS[game_id]
@@ -132,57 +133,73 @@ func _build_menu() -> void:
 		button.focus_mode = Control.FOCUS_ALL
 		button.pressed.connect(_start_game.bind(game_id))
 		button.focus_entered.connect(_on_card_focused.bind(button))
-		UI.apply_secondary_button(button, Color(str(definition["accent"])))
+		var accent := Color(ART.PALETTES[game_id][0])
+		var base := Color(ART.PALETTES[game_id][1])
+		for state in ["normal","hover","pressed","focus"]:
+			var frame := StyleBoxFlat.new()
+			frame.bg_color = base.darkened(0.56 if state == "normal" else 0.32)
+			frame.draw_center = state != "focus"
+			frame.border_color = UI.GOLD if state == "focus" else Color(accent,0.42 if state == "normal" else 1.0)
+			frame.set_border_width_all(3 if state == "focus" else 1)
+			frame.set_corner_radius_all(19)
+			button.add_theme_stylebox_override(state,frame)
 		cards_grid.add_child(button)
 		card_buttons.append(button)
-		var box := VBoxContainer.new()
+		var box := Control.new()
 		box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		box.offset_left = 12
-		box.offset_top = 10
-		box.offset_right = -12
-		box.offset_bottom = -10
-		box.add_theme_constant_override("separation", 5)
 		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(box)
 		var picture := TextureRect.new()
 		picture.name = "ScenePreview"
-		picture.custom_minimum_size = Vector2(0, 116)
 		picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var preview_path := "res://assets/images/minigame_previews/%s.png" % game_id
-		if ResourceLoader.exists(preview_path):
-			picture.texture = load(preview_path)
-		else:
-			picture.texture = load("res://assets/images/card_solar_pv.webp")
+		picture.texture = load("res://assets/images/minigame_previews/%s.png" % game_id)
+		picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		picture.offset_left = 8
+		picture.offset_right = -8
+		picture.offset_top = 8
+		picture.offset_bottom = -8
+		picture.modulate = Color(accent,0.13)
 		box.add_child(picture)
-		var title := Label.new()
-		title.text = str(definition["title"])
-		title.name = "MissionTitle"
-		title.add_theme_font_size_override("font_size", 20)
-		title.add_theme_color_override("font_color", UI.GOLD)
-		title.clip_text = true
-		title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(title)
-		var action := Label.new()
-		action.name = "MissionAction"
-		action.text = PREVIEWS[game_id]
-		action.add_theme_font_size_override("font_size", 17)
-		action.clip_text = true
-		action.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		action.add_theme_color_override("font_color", Color("e4f2eb"))
-		action.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(action)
-		var hint := Label.new()
-		hint.text = "%d초 · %s" % [int(definition.get("duration", 30)), MiniGameInput.hint(game_id, KEY_PREVIEWS[game_id])]
-		hint.name = "MissionKeys"
-		hint.add_theme_font_size_override("font_size", 16)
-		hint.add_theme_color_override("font_color", UI.TEXT_MUTED)
-		hint.clip_text = true
-		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(hint)
+		var art := ART.new()
+		art.setup(game_id,true)
+		box.add_child(art)
+		art.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+		art.offset_left = -151
+		art.offset_right = -11
+		button.mouse_entered.connect(art.lift.bind(true))
+		button.focus_entered.connect(art.lift.bind(true))
+		button.mouse_exited.connect(func(): art.lift(button.has_focus()))
+		button.focus_exited.connect(func(): art.lift(button.is_hovered()))
+		var labels := [
+			["EventIndex", "%02d    /    %d초" % [card_buttons.size(), int(definition.get("duration",30))], accent, 15],
+			["MissionTitle", definition.title, Color.WHITE, 21],
+			["MissionAction", PREVIEWS[game_id], Color("e2f4ff"), 16],
+			["MissionKeys", MiniGameInput.hint(game_id, KEY_PREVIEWS[game_id]), accent, 16]
+		]
+		for j in labels.size():
+			var text := Label.new()
+			text.name = labels[j][0]
+			text.text = labels[j][1]
+			text.add_theme_color_override("font_color",labels[j][2])
+			text.add_theme_font_size_override("font_size",labels[j][3])
+			text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			text.clip_text = true
+			text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			text.anchor_right = 1
+			text.anchor_top = [0.16,0.38,0.58,0.82][j]
+			text.anchor_bottom = text.anchor_top
+			text.offset_top = -15
+			text.offset_bottom = 15
+			text.offset_left = 19
+			text.offset_right = -145
+			if j == 1:
+				text.add_theme_constant_override("outline_size",2)
+				text.add_theme_color_override("font_outline_color",Color("ffffff80"))
+			box.add_child(text)
 	var footer := Label.new()
-	footer.text = "미션을 눌러 시작해요 · 아래로 스크롤" if MiniGameInput.uses_touch() else "↑↓←→ 선택 · Enter 시작 · 아래로 스크롤"
+	footer.text = "미션을 눌러 시작해요" if MiniGameInput.uses_touch() else "↑↓←→ 선택 · Enter 시작"
 	footer.add_theme_font_size_override("font_size", 16)
 	footer.add_theme_color_override("font_color", Color("94b8be"))
 	content.add_child(footer)
@@ -199,11 +216,11 @@ func _update_menu_layout() -> void:
 	cards_grid.columns = 1 if portrait else (2 if get_window().size.x < 1150 else 3)
 	for index in range(card_buttons.size()):
 		var button := card_buttons[index]
-		button.custom_minimum_size.y = 274 if portrait else 226
+		button.custom_minimum_size.y = 212 if portrait else (168 if cards_grid.columns == 3 else 178)
 		var box := button.get_child(0)
 		box.get_node("ScenePreview").custom_minimum_size.y = 146 if portrait else 116
 		box.get_node("MissionTitle").add_theme_font_size_override("font_size", 24 if portrait else 20)
-		box.get_node("MissionAction").add_theme_font_size_override("font_size", 20 if portrait else 17)
+		box.get_node("MissionAction").add_theme_font_size_override("font_size", 20 if portrait else 16)
 		box.get_node("MissionKeys").add_theme_font_size_override("font_size", 19 if portrait else 16)
 		button.focus_neighbor_left = card_buttons[maxi(0, index - 1)].get_path()
 		button.focus_neighbor_right = card_buttons[mini(card_buttons.size() - 1, index + 1)].get_path()

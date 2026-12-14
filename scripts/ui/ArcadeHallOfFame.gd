@@ -8,7 +8,7 @@ var game_ids: Array[String] = []
 var selected_game := ""
 @onready var selector := OptionButton.new()
 @onready var columns := BoxContainer.new()
-@onready var poster := TextureRect.new()
+@onready var poster := preload("res://scripts/ui/ArcadeArt.gd").new()
 @onready var event_name := Label.new()
 @onready var best := Label.new()
 @onready var player_alias := Label.new()
@@ -68,8 +68,6 @@ func _ready() -> void:
 	var details := VBoxContainer.new()
 	details.add_theme_constant_override("separation", 6)
 	poster_panel.add_child(details)
-	poster.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	poster.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	details.add_child(poster)
 	_style_text(event_name, 25, Color.WHITE)
@@ -141,7 +139,8 @@ func _select_game(id: String) -> void:
 	selected_game = id
 	selector.select(game_ids.find(id))
 	event_name.text = str(GameManager.MINIGAME_DEFINITIONS[id].title)
-	poster.texture = load("res://assets/images/minigame_previews/%s.png" % id)
+	poster.setup(id,true)
+	poster.lift(true)
 	scroll.scroll_vertical = 0
 	_render(id, MiniGameRecords.get_board(id))
 	MiniGameRecords.fetch_board(id)

@@ -115,6 +115,7 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	balance_score_finalized = false
 	final_balance_score = 0
 	_start_demand_phase(true)
+	_update_hud(supply-demand, absf(supply-demand) <= BALANCE_TOLERANCE)
 	running = true
 
 func set_running(value: bool) -> void:
@@ -577,6 +578,7 @@ func _material(color: Color, glowing: bool) -> StandardMaterial3D:
 func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Vector2, t: float, alpha: float, _amount: float) -> void:
 	var tint := Color(1.0, 1.0, 1.0, alpha)
 	var core := action_fx.project(substation_core.global_position)
+	if kind == &"balanced": action_fx.plume(core,t,Color("7dffbd"),&"electric")
 	var healthy := kind == &"balanced"
 	var ink := Color("81f4cf") * tint if healthy else (Color("ffb87c") * tint if kind == &"overload" else Color("91cbff") * tint)
 	for side_index in range(2):

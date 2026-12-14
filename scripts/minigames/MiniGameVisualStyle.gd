@@ -34,7 +34,17 @@ static func add_environment(world: Node3D, profile: String = "day") -> WorldEnvi
 	var node := WorldEnvironment.new()
 	node.name = "ArcadeEnvironment"
 	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
+	environment.background_mode = Environment.BG_CANVAS
+	environment.background_canvas_max_layer = -1
+	var layer := CanvasLayer.new()
+	layer.name = "ArcadeHorizon"
+	layer.layer = -10
+	world.get_viewport().add_child(layer)
+	var horizon := preload("res://scripts/minigames/ArcadeHorizon.gd").new()
+	horizon.scene = world.get_viewport().get_parent().get_script().get_global_name()
+	horizon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(horizon)
+	horizon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	environment.background_color = NIGHT_SKY if profile == "night" else SKY
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("e5eee2")

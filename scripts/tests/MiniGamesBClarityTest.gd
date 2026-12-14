@@ -208,7 +208,10 @@ func _test_gallery() -> bool:
 		await process_frame
 		await process_frame
 		await _capture("gallery-%dx%d" % [dimensions.x, dimensions.y])
-		_check(gallery.cards_scroll.scroll_vertical > 0, "Keyboard focus scrolls the final card into view")
+		if gallery.cards_grid.size.y > gallery.cards_scroll.size.y:
+			_check(gallery.cards_scroll.scroll_vertical > 0, "Keyboard focus scrolls the final card into view")
+		else:
+			_check(gallery.cards_scroll.scroll_vertical == 0, "All nine cards fit without scrolling")
 		var last_rect: Rect2 = gallery.card_buttons[8].get_global_rect()
 		var scroll_rect: Rect2 = gallery.cards_scroll.get_global_rect()
 		_check(last_rect.position.y >= scroll_rect.position.y - 1.0 and last_rect.end.y <= scroll_rect.end.y + 1.0, "The focused final card is not clipped below the scroll viewport")

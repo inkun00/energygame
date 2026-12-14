@@ -472,6 +472,7 @@ func _draw_parcel_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vect
 		ink.stroke([start, tip.lerp(start, 0.40)], Color(hue, alpha * 0.72), 2)
 		return
 	var settle := clampf((t - 0.5) / 0.38, 0.0, 1.0)
+	if kind != &"return": ink.plume(b,settle,hue,&"confetti")
 	if kind == &"renew":
 		for start in [0.0, PI]:
 			var arc := PackedVector2Array()

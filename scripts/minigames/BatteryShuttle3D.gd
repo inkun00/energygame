@@ -39,6 +39,7 @@ var solar_light: MeshInstance3D
 var battery_light: MeshInstance3D
 var city_light: MeshInstance3D
 var transfer_pulses: Array[MeshInstance3D] = []
+var solar_label: Label3D
 var city_label: Label3D
 var battery_state_label: Label3D
 var flow_step_labels: Array[Label] = []
@@ -187,7 +188,7 @@ func _build_world() -> void:
 func _build_solar_station() -> void:
 	VISUAL_STYLE.place_prop(world, PV_STATION, Vector3(SOLAR_X, 0.06, -0.8), Vector3.ONE * 1.5)
 	solar_light = _sphere("SolarPower", world, Vector3(SOLAR_X, 2.35, -0.2), 0.20, Color("ffe477"), true)
-	_label3d("태양광\n남는 전기", Vector3(SOLAR_X, 2.88, 0.30), Color("fff0b8"))
+	solar_label = _label3d("태양광\n남는 전기", Vector3(SOLAR_X, 2.88, 0.30), Color("fff0b8"))
 	sun = Node3D.new()
 	sun.position = Vector3(SOLAR_X, 4.05, -1.0)
 	world.add_child(sun)
@@ -239,6 +240,10 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.call("_set_avatar_animation_state", false)
 	VISUAL_STYLE.style_hero(hero)
 
+func _sync_station_labels() -> void:
+	for label in [solar_label,battery_state_label,city_label]:
+		label.visible = not get_node("ChargeStoreDischargeFlow").visible
+
 func _build_overlay() -> void:
 	phase_label = _overlay_label(Vector2(290, 7), Vector2(670, 40), "햇빛 많음 · 남는 전기", Color("ffe386"), 21)
 	phase_timer_label = _overlay_label(Vector2(352, 40), Vector2(608, 68), "구름까지 5초", Color("effff7"), 17)
@@ -253,6 +258,10 @@ func _build_overlay() -> void:
 	flow_row.add_theme_constant_override("separation", 12)
 	flow_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(flow_row)
+	# Guide previews hide the HUD. During play put all three stations on the
+	# same responsive row so perspective labels cannot collide with the HUD.
+	flow_row.visibility_changed.connect(_sync_station_labels)
+	_sync_station_labels()
 	for step in range(3):
 		var label := Label.new()
 		label.name = "FlowStep%d" % step
@@ -376,6 +385,7 @@ func _draw_relay_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vecto
 			var tip := a.lerp(b, 0.20 + 0.4 * t) + Vector2((i - 1) * 9, abs(i-1) * -3)
 			ink.stroke([tip - Vector2(3, 6), tip + Vector2(0, 2), tip + Vector2(3, -5)], Color(Color("ffc077"), alpha), 2)
 	elif kind == &"windows":
+		ink.plume(a.lerp(b,0.5),t,Color("ffe66b"),&"spark")
 		for i in range(4):
 			var wave := clampf((t - i * 0.12 - 0.29) / 0.41, 0.0, 1.0)
 			if wave <= 0 or wave >= 1: continue
@@ -405,7 +415,7 @@ func _update_visuals() -> void:
 	var sunny := bool(phase_info["sunny"])
 	var flow := get_flow_stage()
 	var active_step := 0 if flow == "collect" else (1 if flow in ["charge", "stored"] else (2 if flow in ["discharge", "supply", "hold"] else -1))
-	var step_texts := ["① 햇빛 · 전기 받기", "② 충전 → 저장 %d칸" % battery_units, "③ 구름 · 도시 공급"]
+	var step_texts := ["① 햇빛 · 전기 받기", "② 충전 → 저장 %d칸" % battery_units, "③ 구름 · 도시 공급" if sunny else "③ 도시 저장 %.1f칸 · %.1f초" % [city_energy_remaining,get_city_supply_seconds()]]
 	for index in range(flow_step_labels.size()):
 		flow_step_labels[index].text = ("▶ " if index == active_step else "") + str(step_texts[index])
 		flow_step_labels[index].add_theme_color_override("font_color", Color("fff0a8") if index == active_step else Color("bed9d7"))

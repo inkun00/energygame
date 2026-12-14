@@ -74,8 +74,6 @@ var score_rule_label: Label
 var sun_timer_label: Label
 var panel_gate_index := 0
 var struck_panel := Vector3.ZERO
-var score_popup: Label
-var score_popup_tween: Tween
 
 func _init() -> void:
 	add_child(action_fx)
@@ -506,7 +504,6 @@ func _resolve_hazard_collision(obstacle: Node3D) -> void:
 		var obstacle_name := str(record.get("name", "장애물"))
 		struck_panel = hero_body.position + Vector3.UP * 0.50
 		action_fx.play_cue(&"impact", 0.52)
-		_show_score_popup(penalty, false, "%s 충돌 · 뒤로 밀림" % obstacle_name)
 		arcade_event.emit(penalty, false, "%s에 부딪혀 뒤로 밀렸어요." % obstacle_name, false)
 		return
 
@@ -543,7 +540,6 @@ func _update_course(delta: float) -> void:
 			record["resolved"] = true
 			var same_lane := absf(hero_body.position.x - obstacle.position.x) < 0.92
 			if same_lane and jump_height >= float(record.get("clearance", 0.6)):
-				_show_score_popup(30, true, "%s 회피 성공!" % str(record.get("name", "지형물")))
 				arcade_event.emit(30, true, "장애물을 뛰어넘었어요!", false)
 			elif same_lane:
 				record["resolved"] = false
@@ -576,11 +572,9 @@ func _resolve_panel_gate(record: Dictionary) -> void:
 			return
 		# Show the electricity leaving the selected panel before reaching the runner.
 		action_fx.play_cue(&"capture", 0.94)
-		_show_score_popup(100, true, "햇빛 정면 → 전기 생산!")
 		arcade_event.emit(100, true, "패널이 빛을 정면으로 받아 전기를 만들었어요!", true)
 	else:
 		action_fx.play_cue(&"glance", 0.7)
-		_show_score_popup(25, false, "햇빛이 부족해요")
 		arcade_event.emit(25, false, "빛이 비스듬히 닿는 패널은 발전량이 작아요.", false)
 func _update_sun(delta: float) -> void:
 	sun_move_elapsed += delta
@@ -674,32 +668,6 @@ func _tint_model(model_root: Node3D, material: StandardMaterial3D) -> void:
 	for child in model_root.find_children("*", "MeshInstance3D", true, false):
 		(child as MeshInstance3D).material_override = material
 
-func _show_score_popup(points: int, success: bool, message: String) -> void:
-	if is_instance_valid(score_popup_tween):
-		score_popup_tween.kill()
-	if is_instance_valid(score_popup):
-		score_popup.hide()
-		score_popup.queue_free()
-	var popup := Label.new()
-	popup.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	popup.offset_left = -260.0
-	popup.offset_top = 70.0
-	popup.offset_right = 260.0
-	popup.offset_bottom = 116.0
-	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	popup.text = "%s%d점  %s" % ["+" if success else "−", points, message]
-	popup.add_theme_font_size_override("font_size", 27)
-	popup.add_theme_color_override("font_color", Color("c2ffdd") if success else Color("ffe0d7"))
-	popup.add_theme_color_override("font_outline_color", Color("041019"))
-	popup.add_theme_constant_override("outline_size", 9)
-	add_child(popup)
-	score_popup = popup
-	var tween := create_tween().set_parallel(true)
-	score_popup_tween = tween
-	tween.tween_property(popup, "position:y", popup.position.y - 10.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tween.tween_property(popup, "modulate:a", 0.0, 0.65).set_delay(0.7)
-	tween.chain().tween_callback(popup.queue_free)
-
 func _nearest_lane(x_position: float) -> int:
 	var nearest := 0
 	var nearest_distance := INF
@@ -725,6 +693,7 @@ func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Ve
 			action_fx.stroke([b - direction * length, b - direction * 3], Color("ffd172") * tint, 3.5)
 		return
 	var panel := action_fx.project(struck_panel)
+	if kind == &"capture": action_fx.plume(panel,t,Color("fff17c") * tint,&"spark")
 	if kind == &"impact":
 		var radius := (9.0 + 25.0 * t)
 		for i in range(5):

@@ -103,6 +103,8 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	visual_rng.seed = game_seed ^ 0x71AD
 	_spawn_hero(player_data)
 	_start_next_wind_phase()
+	var alignment := _alignment_efficiency()
+	_update_hud(alignment,_generated_power_percent(alignment))
 	running = true
 
 func set_running(value: bool) -> void:
@@ -613,7 +615,7 @@ func _score_aligned_generation(delta: float, alignment: float) -> void:
 		phase_scored = true
 		if first_capture:
 			action_fx.play_cue(&"generate", 1.15)
-			_show_score_popup(points, true, "풍향 정렬 · 발전 시작")
+			_show_status_popup(true, "풍향 정렬 · 발전 시작")
 		arcade_event.emit(points, true, "풍향 정렬! %d m/s 바람으로 발전 중" % wind_speed, first_capture)
 
 var brake_was_down := false
@@ -648,7 +650,7 @@ func _engage_storm_brake(award: bool = true) -> void:
 func _finish_wind_phase() -> void:
 	if storm_phase and not phase_scored:
 		_break_turbine_blades()
-		_show_score_popup(35, false, "강풍 브레이크를 놓쳤어요")
+		_show_status_popup(false, "강풍 브레이크를 놓쳤어요")
 		arcade_event.emit(35, false, "너무 강한 바람에서는 터빈을 멈춰야 고장을 막습니다.", false)
 	_start_next_wind_phase()
 
@@ -851,26 +853,28 @@ func _set_wind_visual_color(color: Color) -> void:
 	wind_material.albedo_color = Color(color.r, color.g, color.b, 0.72)
 	wind_material.emission = color
 
-func _show_score_popup(points: int, success: bool, message: String) -> void:
+func _show_status_popup(success: bool, message: String) -> void:
 	_clear_score_popup()
 	var popup := Label.new()
-	popup.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	popup.offset_left = -280.0
+	popup.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	popup.offset_left = 16.0
 	popup.offset_top = 184.0
-	popup.offset_right = 280.0
-	popup.offset_bottom = 232.0
-	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	popup.text = "%s%d점  %s" % ["+" if success else "−", points, message]
-	popup.add_theme_font_size_override("font_size", 25)
+	popup.offset_right = 265.0
+	popup.offset_bottom = 217.0
+	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	popup.text = message
+	popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	popup.add_theme_font_size_override("font_size", 18)
 	popup.add_theme_color_override("font_color", Color("c2ffdd") if success else Color("ffe0d7"))
 	popup.add_theme_color_override("font_outline_color", Color("041019"))
-	popup.add_theme_constant_override("outline_size", 9)
+	popup.add_theme_constant_override("outline_size", 5)
 	add_child(popup)
 	score_popup = popup
 	score_popup_success = success
 	var tween := create_tween().bind_node(popup).set_parallel(true)
 	score_popup_tween = tween
-	tween.tween_property(popup, "position:y", popup.position.y - 10.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if not action_fx.reduced:
+		tween.tween_property(popup, "position:y", popup.position.y - 10.0, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tween.tween_property(popup, "modulate:a", 0.0, 0.65).set_delay(0.7)
 	tween.chain().tween_callback(popup.queue_free)
 
@@ -890,6 +894,7 @@ func _material(color: Color, glowing: bool) -> StandardMaterial3D:
 func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Vector2, t: float, alpha: float, _amount: float) -> void:
 	var tint := Color(1.0, 1.0, 1.0, alpha)
 	var hub := action_fx.project(rotor.global_position)
+	if kind == &"generate": action_fx.plume(hub,t,Color("89ffcf") * tint,&"breeze")
 	var wing_span := hub.distance_to(action_fx.project(rotor.global_position + camera.global_basis.x * 1.6))
 	if kind == &"generate":
 		var foot := action_fx.project(Vector3(0, 0.24, 0.0))
