@@ -1412,7 +1412,8 @@ func _rpc_session_credentials(token: String) -> void:
 
 
 func _update_connection_recovery() -> void:
-	if not is_online:
+	# Once results have arrived, all remaining activities are local to each pupil.
+	if not is_online or not _last_game_rankings.is_empty():
 		return
 	var now := Time.get_ticks_msec()
 	if is_host:
@@ -1511,6 +1512,7 @@ func _rpc_connection_alive() -> void:
 
 
 func _begin_reconnect() -> void:
+	if not _last_game_rankings.is_empty(): return
 	if _reconnecting or _recovery_failed or not is_online or is_host:
 		return
 	_saved_local_index = game_peer_ids.find(my_peer_id)
@@ -1782,6 +1784,7 @@ func _on_peer_disconnected(id: int) -> void:
 	_peer_last_seen.erase(id)
 	_heartbeat_probes.erase(id)
 	player_disconnected.emit(id)
+	if not _last_game_rankings.is_empty(): return
 	if is_host:
 		if was_registered:
 			_broadcast_lobby_state.call_deferred()
@@ -1844,6 +1847,7 @@ func _fail_browser_guest_connection() -> void:
 
 
 func _on_server_disconnected() -> void:
+	if not _last_game_rankings.is_empty(): return
 	print("[Network] 방장과의 연결이 끊어졌습니다.")
 	if _reconnecting:
 		_try_browser_relay()
@@ -1935,7 +1939,7 @@ func _handle_game_action(sender_peer_id: int, action: String, payload: Dictionar
 	if player_idx < 0 or player_idx >= GameManager.players.size():
 		return
 	match action:
-		"quiz_component", "quiz_review", "team_project", "team_confirm", "trial_mode", "trial_finish":
+		"quiz_component", "quiz_review", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish":
 			if typeof(payload.get("player_idx")) != TYPE_INT or payload["player_idx"] != player_idx:
 				return
 			match action:
@@ -1947,8 +1951,14 @@ func _handle_game_action(sender_peer_id: int, action: String, payload: Dictionar
 				"team_project":
 					if typeof(payload.get("project_idx")) == TYPE_INT:
 						GameManager.select_team_project(player_idx, payload["project_idx"])
+				"team_reason":
+					if typeof(payload.get("project_idx")) == TYPE_INT and typeof(payload.get("reason")) == TYPE_INT:
+						GameManager.set_plan_reason(player_idx, payload["project_idx"], payload["reason"])
 				"team_confirm":
-					GameManager.confirm_team_plan(player_idx)
+					# An acknowledgement sent just before the host changed the forecast is stale.
+					var revision: Variant = payload.get("revision", 0)
+					if typeof(revision) == TYPE_INT and revision == GameManager.team_plan.get("revision", 0):
+						GameManager.confirm_team_plan(player_idx)
 				"trial_mode":
 					if typeof(payload.get("mode")) == TYPE_STRING:
 						GameManager.set_energy_trial_mode(player_idx, payload["mode"])
@@ -2134,6 +2144,8 @@ func _changed_reliable_values(values: Dictionary) -> Dictionary:
 func _rpc_apply_game_patch(patch: Dictionary, event_name: String, event_args: Array) -> void:
 	if is_host:
 		return
+	if event_name == "game_over" and not event_args.is_empty():
+		_last_game_rankings = (event_args[0] as Array).duplicate(true)
 	_last_host_contact = Time.get_ticks_msec()
 	GameManager.apply_network_patch(patch, event_name, event_args)
 
@@ -2255,7 +2267,7 @@ func _capture_game_state_patch(event_name: String, event_args: Array) -> Diction
 	return patch
 
 func request_learning_action(action: String, payload: Dictionary) -> void:
-	if action in ["quiz_component", "quiz_review", "team_project", "team_confirm", "trial_mode", "trial_finish"]:
+	if action in ["quiz_component", "quiz_review", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish"]:
 		_request_game_action(action, payload)
 
 func _add_learning_state(patch: Dictionary) -> void:

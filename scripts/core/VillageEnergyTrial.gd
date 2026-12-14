@@ -3,6 +3,7 @@ extends RefCounted
 ## A deterministic, shared-village electricity exercise. Values are game units,
 ## not real plant ratings. Each player controls one equal district allocation.
 
+const Challenge = preload("res://scripts/core/VillageChallenge.gd")
 const DAY_DURATION := 20.0
 const DURATION := 40.0
 const CHARGE_EFFICIENCY := 0.9
@@ -30,14 +31,14 @@ const FLOW_FIELDS := [
 	"delivered", "unserved", "battery", "capacity",
 ]
 
-static func create_state(built_ids: Array, player_count: int = 4, donated_plant_ids: Array = []) -> Dictionary:
+static func create_state(built_ids: Array, player_count: int = 4, donated_plant_ids: Array = [], weather: String = "clear") -> Dictionary:
 	var ids: Array[int] = []
 	for id in built_ids:
 		if typeof(id) == TYPE_INT and id >= 0 and id <= 9 and not ids.has(id):
 			ids.append(id)
 	ids.sort()
 	var count: int = clampi(player_count, 1, 4)
-	var profile := _profile(ids)
+	var profile := _profile(ids, weather)
 	var state: Dictionary = {
 		"phase": "day", "elapsed": 0.0, "duration": DURATION,
 		"phase_remaining": DAY_DURATION, "built_ids": ids,
@@ -85,10 +86,10 @@ static func set_mode(state: Dictionary, player_idx: int, mode: String) -> bool:
 	_refresh(state)
 	return true
 
-static func forecast(built_ids: Array) -> Dictionary:
+static func forecast(built_ids: Array, weather: String = "clear") -> Dictionary:
 	# The preview assumes everybody stores by day and supplies at night.
 	# Actual success depends on the choices made during the exercise.
-	var state := create_state(built_ids)
+	var state := create_state(built_ids, 4, [], weather)
 	for index in range(state["player_count"]):
 		set_mode(state, index, "store")
 	advance(state, DAY_DURATION)
@@ -202,12 +203,19 @@ static func comparison(before: Dictionary, after: Dictionary) -> String:
 		roundi(float(before.get("daytime_coverage", 0.0)) * 100.0), roundi(float(after.get("daytime_coverage", 0.0)) * 100.0),
 		roundi(float(before.get("night_coverage", 0.0)) * 100.0), roundi(float(after.get("night_coverage", 0.0)) * 100.0)]
 
-static func _profile(ids: Array) -> Dictionary:
+static func generation_for(id: int, weather: String) -> Vector2:
+	if id == 0 and weather == "cloud": return Vector2(4, 0)
+	if id == 1 and weather == "wind": return Vector2(6, 4)
+	if id == 1 and weather == "calm": return Vector2(2, 1)
+	return GENERATION.get(id, Vector2.ZERO)
+
+static func _profile(ids: Array, weather: String) -> Dictionary:
+	if weather not in Challenge.SKIES: weather = "clear"
 	var output := Vector2.ZERO
 	for id in ids:
 		if GENERATION.has(id):
-			output += GENERATION[id]
-	var day_demand := 3.0
+			output += generation_for(id, weather)
+	var day_demand := 4.5 if weather == "heat" else 3.0
 	var night_demand := 4.0
 	if ids.has(2):
 		day_demand -= 0.75
@@ -222,8 +230,10 @@ static func _profile(ids: Array) -> Dictionary:
 		"day_demand": day_demand, "night_demand": night_demand,
 		"capacity": STORAGE_CAPACITY if ids.has(3) else 0.0,
 		"has_storage": ids.has(3), "has_nuclear": ids.has(7),
-		"day_condition": "맑음 · 바람 강함 · 바닷물 흐름 약함",
-		"night_condition": "해가 짐 · 바람 약함 · 바닷물 흐름 강함",
+		"weather": weather,
+		"day_condition": "%s · 바람 %s · 바닷물 흐름 약함" % [
+			{"cloud":"흐림", "heat":"무더위 · 냉방 수요 증가"}.get(weather, "맑음"), "약함" if weather == "calm" else "강함"],
+		"night_condition": "해가 짐 · 바람 %s · 바닷물 흐름 강함" % ("강함" if weather == "wind" else "약함"),
 	}
 
 static func _integrate(state: Dictionary, dt: float, is_day: bool) -> void:

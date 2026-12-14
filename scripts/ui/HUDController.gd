@@ -12,6 +12,11 @@ const SPECIAL_SKILL_CINEMATIC = preload("res://scripts/effects/SpecialSkillCinem
 const ENDING_CINEMATIC = preload("res://scripts/effects/EndingCinematic.gd")
 const ADVENTURE_PLANNER = preload("res://scripts/ui/AdventurePlanner.gd")
 const LEARNING_VILLAGE_UI = preload("res://scripts/ui/LearningVillageUI.gd")
+const Journal = preload("res://scripts/ui/FieldJournal.gd")
+const SchoolMission = preload("res://scripts/ui/SchoolPowerMission.gd")
+const Challenge = preload("res://scripts/core/VillageChallenge.gd")
+var field_actions: Array[Button] = []
+var field_activity: Control
 const UI = preload("res://scripts/ui/CommercialUI.gd")
 
 @onready var player_panels_container: HBoxContainer = $TopHUD/PlayerPanels
@@ -120,6 +125,7 @@ func _ready() -> void:
 	if save_village_button:
 		save_village_button.pressed.connect(_on_save_village_pressed)
 		_apply_secondary_button_style(save_village_button)
+		_make_field_actions()
 	if village_map:
 		village_map.project_drop_requested.connect(_on_village_project_dropped)
 		village_map.project_drop_rejected.connect(_on_village_project_drop_rejected)
@@ -206,7 +212,7 @@ func _on_learning_stage_visibility_changed(blocking: bool) -> void:
 		_set_village_construction_controls(false)
 
 func is_blocking_overlay_visible() -> bool:
-	return is_instance_valid(learning_village_ui) and learning_village_ui.is_blocking_overlay_visible()
+	return is_instance_valid(field_activity) or (is_instance_valid(learning_village_ui) and learning_village_ui.is_blocking_overlay_visible())
 
 func _create_construction_scroll() -> void:
 	if not victory_modal or not construction_list:
@@ -223,7 +229,15 @@ func _create_construction_scroll() -> void:
 	construction_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	construction_list.custom_minimum_size.x = 300
 
+func discard_field_activity() -> void:
+	if not is_instance_valid(field_activity): return
+	field_activity.hide()
+	field_activity.set_process_input(false)
+	field_activity.queue_free()
+	field_activity = null
+
 func initialize_hud() -> void:
+	discard_field_activity()
 	skill_discovered = false
 	skill_intro_pending = false
 	_sync_sound_button()
@@ -1676,6 +1690,68 @@ func _on_status_message_posted(msg: String) -> void:
 		return
 	_show_event_banner(msg)
 
+func _make_field_actions() -> void:
+	for idx in 2:
+		var button := Button.new()
+		button.name = "JournalButton" if idx == 0 else "SchoolButton"
+		button.text = "내 탐구 수첩" if idx == 0 else "학교 비상 전원"
+		button.add_theme_font_size_override("font_size", 19)
+		button.position = Vector2(28 + idx * 237, 616)
+		button.size = Vector2(222, 50)
+		if idx == 0: UI.apply_primary_button(button)
+		else: UI.apply_secondary_button(button)
+		button.pressed.connect(_open_field_activity.bind(idx))
+		victory_modal.add_child(button)
+		button.hide()
+		field_actions.append(button)
+	save_village_button.text = "마을 그림 저장"
+	lobby_return_button.text = "로비로 돌아가기"
+	for idx in 2:
+		var button: Button = [save_village_button, lobby_return_button][idx]
+		button.position = Vector2(502 + idx * 237, 616)
+		button.size = Vector2(222, 50)
+		button.add_theme_font_size_override("font_size", 19)
+
+func _open_field_activity(idx: int) -> void:
+	if is_instance_valid(field_activity) or not victory_modal.visible or GameManager.village_construction_active: return
+	var record := _field_record()
+	if idx == 0 and record.is_empty(): return
+	field_activity = Journal.new() if idx == 0 else SchoolMission.new()
+	victory_modal.hide()
+	add_child(field_activity)
+	field_activity.z_index = 180
+	field_activity.closed.connect(_restore_field_actions.bind(idx), CONNECT_ONE_SHOT)
+	if idx == 0: field_activity.setup(record)
+
+func _restore_field_actions(idx: int) -> void:
+	field_activity = null
+	victory_modal.show()
+	field_actions[idx].grab_focus.call_deferred()
+
+func _field_record() -> Dictionary:
+	var seat := _local_player_index()
+	var plan := GameManager.get_team_plan_state()
+	var trial := GameManager.get_energy_trial_state()
+	if seat < 0 or seat >= GameManager.players.size() or seat >= trial.get("players", []).size(): return {}
+	var player: Dictionary = GameManager.players[seat]
+	var project := int(plan.get("choices", {}).get(seat, -1))
+	var reason := int(plan.get("reasons", {}).get(seat, -1))
+	var previous := GameManager.previous_energy_trial
+	var request := int(plan.get("request", 0))
+	return {
+		"name": player.name, "avatar": player.get("char_icon", ""),
+		"project": GameManager.CONSTRUCTION_PROJECTS[project].name if project >= 0 else "모둠 계획",
+		"built": project in GameManager.built_project_ids,
+		"donated": GameManager.built_project_owners.get(project, 0) == -1,
+		"reason": Challenge.reason(project, reason) if reason >= 0 else "이 시설을 추천한 이유를 친구에게 말해 보세요.",
+		"weather": Challenge.weather_name(GameManager.trial_weather()),
+		"resident": Challenge.REQUESTS[request] if request else "",
+		"day": roundi(trial.daytime_coverage * 100), "night": roundi(trial.night_coverage * 100),
+		"personal_night": roundi(trial.players[seat].night_coverage * 100),
+		"previous_night": -1 if previous.is_empty() else roundi(previous.night_coverage * 100),
+		"cause": trial.summary.get("cause", "")
+	}
+
 func _on_game_over(rankings: Array) -> void:
 	_clear_transient_feedback()
 	_hide_lap_reward_panel()
@@ -1718,6 +1794,7 @@ func _show_game_over_results(_rankings: Array) -> void:
 	if victory_dimmer:
 		victory_dimmer.visible = true
 	victory_modal.visible = true
+	if not field_actions.is_empty(): field_actions[0].grab_focus()
 	victory_modal.modulate = Color(1, 1, 1, 0)
 	victory_modal.scale = Vector2(0.92, 0.92)
 	victory_modal.pivot_offset = victory_modal.size / 2.0
@@ -1742,6 +1819,9 @@ func _on_village_construction_started(_inventories: Array) -> void:
 	victory_modal.scale = Vector2.ONE
 	if victory_title:
 		victory_title.text = "모은 부품으로 마을 발전소 짓기"
+		var request := int(GameManager.team_plan.get("request", 0))
+		if request or GameManager.trial_weather() != "clear":
+			victory_title.text = "마을 건설    /    %s    ·    %s" % [Challenge.weather_name(GameManager.trial_weather()), Challenge.REQUESTS[request]]
 	if rescue_story_label:
 		rescue_story_label.visible = false
 	if save_status_label:
@@ -1773,6 +1853,7 @@ func _set_village_construction_controls(is_construction_phase: bool) -> void:
 		scroll.visible = is_construction_phase
 	if victory_rankings_label:
 		victory_rankings_label.visible = false
+	for button in field_actions: button.visible = not is_construction_phase
 	if rankings_container:
 		rankings_container.visible = not is_construction_phase
 	if save_village_button:
@@ -2060,7 +2141,7 @@ func _on_village_project_dropped(project_index: int, player_idx: int, map_positi
 		_show_event_banner("이 시설은 지금 배치할 수 없습니다. 팀 재료를 확인하세요.")
 
 func _on_village_project_drop_rejected(message: String) -> void:
-	_show_event_banner("이 시설은 %s" % message)
+	_show_event_banner(message)
 
 func _on_network_action_rejected(action: String, payload: Dictionary) -> void:
 	if action != "build_project" or not village_map:
@@ -2109,7 +2190,7 @@ func _on_save_village_pressed() -> void:
 		save_village_button.disabled = false
 
 func _on_return_to_lobby() -> void:
-	var main_node = get_tree().root.get_node_or_null("Main")
+	var main_node := find_parent("Main")
 	if main_node and main_node.has_method("switch_to_lobby"):
 		main_node.switch_to_lobby()
 

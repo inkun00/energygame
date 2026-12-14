@@ -8,9 +8,13 @@
 - 발전한 전기는 현재 수요에 먼저 공급한다. `store`는 남는 전기만 저장하고, `supply`는 현재 발전량이 부족할 때 저장한 전기를 꺼낸다.
 - 시작할 때 저장량은 0이고 버튼은 `supply`다. 낮밤이 바뀌어도 플레이어의 버튼을 자동으로 바꾸지 않는다.
 - 저장 시설이 없으면 저장 용량이 0이다. 배터리는 발전소가 아니므로 빈 배터리는 전기를 공급할 수 없다.
-- 결과는 **실제로 공급한 전기 / 필요한 전기**를 시간 전체에 걸쳐 누적한 비율이다. 전체 95% 이상, 밤 90% 이상이면 성공이다. 시설 개수나 기존 경관 점수로 성공을 대신 판정하지 않는다.
+- 결과는 **실제로 공급한 전기 / 필요한 전기**를 시간 전체에 걸쳐 누적한 비율이다. 전체 95% 이상, 밤 90% 이상이면 전력 목표에 도달한다. 마을 회복에는 모둠이 직접 지은 신재생에너지 발전소도 1곳 이상 필요하다. 시설 개수나 기존 경관 점수로 성공을 대신 판정하지 않는다.
 - 충분한 발전 조합이나 수요 절감으로 밤 수요를 충족하면 저장 시설 없이도 성공한다. 배터리가 모든 전력망에 반드시 필요하다는 뜻으로 표현하지 않는다.
 - 부족할 때 남은 재료로 시설을 보완하고 한 번 더 시험하는 흐름은 GameManager가 관리한다. 이 모델은 한 번의 40초 시험만 계산한다.
+
+## 선택형 예보
+
+아래 기본값은 기본 맑음 예보다. 실제 시험과 미리 계산하는 예상 공급률은 같은 예보를 사용한다. 심화 예보에 따른 수치 변화와 수업 운영은 [마을 탐구](village-field-lab.md)에 정리했다.
 
 ## 게임 수치
 
@@ -54,10 +58,10 @@
 ## API와 화면 연결
 
 ```gdscript
-create_state(built_ids: Array, player_count: int = 4) -> Dictionary
+create_state(built_ids: Array, player_count: int = 4, donated_plant_ids: Array = [], weather: String = "clear") -> Dictionary
 advance(state: Dictionary, delta: float) -> void
 set_mode(state: Dictionary, player_idx: int, mode: String) -> bool
-forecast(built_ids: Array) -> Dictionary
+forecast(built_ids: Array, weather: String = "clear") -> Dictionary
 is_complete(state: Dictionary) -> bool
 ```
 

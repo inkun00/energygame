@@ -3,7 +3,7 @@ extends SceneTree
 ## Exercises the host action dispatcher and client state-application entry points.
 ## Socket delivery is covered separately by the real four-player transport tests.
 const TRIAL = preload("res://scripts/core/VillageEnergyTrial.gd")
-const ACTIONS := ["quiz_component", "quiz_review", "team_project", "team_confirm", "trial_mode", "trial_finish"]
+const ACTIONS := ["quiz_component", "quiz_review", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish"]
 const LEARNING_KEYS := ["component_choices", "component_choice_serial", "team_plan", "energy_trial", "energy_trial_retries", "previous_energy_trial"]
 const EVENTS := ["component_choice_changed", "team_plan_changed", "energy_trial_changed"]
 
@@ -46,9 +46,10 @@ func _fixture(action: String) -> Dictionary:
 				gm.finish_quiz_review(1)
 				payload["token"] = int(gm.component_choices[1]["token"])
 				payload["item_id"] = str(gm.component_choices[1]["options"][0])
-		"team_project", "team_confirm":
+		"team_project", "team_reason", "team_confirm":
 			gm._start_team_planning_phase()
 			if action == "team_project": payload["project_idx"] = 5
+			if action == "team_reason": payload.merge({"project_idx": 3, "reason": 1})
 		"trial_mode", "trial_finish":
 			gm.is_game_active = false
 			gm.built_project_ids.assign([0, 3])
@@ -106,6 +107,7 @@ func _test_field_validation(action: String, valid: Dictionary) -> void:
 		"quiz_component":
 			invalid_fields = {"token": [null, "1", 1.0, -1, 999, {}, []], "item_id": [null, 1, {}, [], "unknown_part"]}
 		"team_project": invalid_fields = {"project_idx": [null, "5", 5.0, -1, 999, {}, []]}
+		"team_reason": invalid_fields = {"project_idx": [null, 0, "3", 3.0, 99], "reason": [null, true, 0.0, 2, -2, "1"]}
 		"trial_mode": invalid_fields = {"mode": [null, 1, {}, [], "boost", "STORE", ""]}
 		"trial_finish": invalid_fields = {"retry": [null, 0, 1, "true", {}, []]}
 	for field in invalid_fields:
@@ -135,6 +137,11 @@ func _test_accepted_action(action: String) -> void:
 			_reject(action, payload, "duplicate review completion")
 		"team_project":
 			_check(int(gm.team_plan["choices"][1]) == 5 and int(gm.team_plan["choices"][0]) == 0, "Project recommendation changes only the owning seat")
+		"team_reason":
+			_check(gm.team_plan.reasons == {1: 1}, "only own reason can change")
+			gm.confirm_team_plan(1)
+			payload.reason = 0
+			_reject(action, payload, "already ready")
 		"team_confirm":
 			_check(gm.team_plan["ready"] == {1: true} and bool(gm.team_plan["active"]), "One peer cannot confirm the other three seats")
 			_reject(action, payload, "duplicate plan confirmation")
@@ -150,6 +157,13 @@ func _test_phase_guards_and_retry() -> void:
 	gm.component_choices[1]["phase"] = "waiting"
 	_reject("quiz_component", payload, "choosing before the review ends")
 	payload = _fixture("team_confirm")
+	gm.choose_village_conditions("cloud", 1)
+	_reject("team_confirm", payload, "acknowledgement from previous weather")
+	payload["revision"] = 1.0
+	_reject("team_confirm", payload, "non-integer revision")
+	payload["revision"] = 1
+	nm._handle_game_action(22, "team_confirm", payload)
+	_check(gm.team_plan.ready.has(1), "current forecast accepted")
 	gm.team_plan["active"] = false
 	_reject("team_confirm", payload, "confirming outside planning")
 	payload = _fixture("trial_finish")
@@ -304,5 +318,5 @@ func _run() -> void:
 	nm.game_peer_ids.clear()
 	gm.stop_game()
 	if failures.is_empty():
-		print("[PASS] Learning network · %d checks · six actions, schemas, ownership, pause, duplicates, snapshots, events and restart" % checks)
+		print("[PASS] Learning network · %d checks · seven actions, schemas, ownership, pause, duplicates, snapshots, events and restart" % checks)
 	quit(0 if failures.is_empty() else 1)

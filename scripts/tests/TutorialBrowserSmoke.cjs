@@ -79,7 +79,7 @@ const server = http.createServer((req, res) => {
     await capture('08-reward');
     await enter();
     await capture('09-team-plan');
-    await page.mouse.click(640, 646);
+    await page.mouse.click(1170, 646);
     await page.waitForTimeout(1200);
     await capture('10-construction');
     await enter();

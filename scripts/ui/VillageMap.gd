@@ -165,6 +165,7 @@ func _get_project_cells(project_index: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for terrain in _get_project_terrains(project_index):
 		for index in range((PLACEMENT_CELLS.get(terrain, []) as Array).size()):
+			if PLACEMENT_RULES.protected_cell(int(GameManager.team_plan.get("request", 0)), terrain, index): continue
 			result.append({"position": get_terrain_build_cell_center(terrain, index)})
 	return result
 
@@ -206,7 +207,7 @@ func _drop_data(at_position: Vector2, data: Variant) -> void:
 	var project_index := int(data["project_index"])
 	var candidate := _get_drop_candidate(project_index, at_position)
 	if not candidate["allowed"]:
-		project_drop_rejected.emit(_get_project_terrain_label(project_index) + "의 비어 있는 건설 패드에만 지을 수 있습니다.")
+		project_drop_rejected.emit("주민 보호 구역이에요. 초록색 칸을 골라 주세요." if candidate.get("protected", false) else _get_project_terrain_label(project_index) + "의 비어 있는 건설 패드에만 지을 수 있습니다.")
 		queue_redraw()
 		return
 	var cell_id := str(candidate["cell_id"])
@@ -392,6 +393,9 @@ func _get_drop_candidate(project_index: int, requested_position: Vector2) -> Dic
 	if allowed_terrains.is_empty():
 		return {"allowed": false, "position": requested, "cell_id": ""}
 	var cell_id := _get_closest_cell_id_from_terrains(allowed_terrains, requested, false)
+	var parts := cell_id.split(":")
+	if parts.size() == 2 and PLACEMENT_RULES.protected_cell(int(GameManager.team_plan.get("request", 0)), parts[0], int(parts[1])):
+		return {"allowed": false, "position": _get_cell_center_from_id(cell_id), "cell_id": "", "protected": true}
 	if cell_id.is_empty():
 		return {"allowed": false, "position": requested, "cell_id": ""}
 	return {"allowed": true, "position": _get_cell_center_from_id(cell_id), "cell_id": cell_id}
@@ -461,6 +465,11 @@ func _draw_active_build_pads() -> void:
 		for cell_index in range(cells.size()):
 			var cell_id := _make_cell_id(terrain_id, cell_index)
 			var center := get_terrain_build_cell_center(terrain_id, cell_index)
+			if PLACEMENT_RULES.protected_cell(int(GameManager.team_plan.get("request", 0)), terrain_id, cell_index):
+				draw_circle(center, 20, Color("183e41"))
+				draw_arc(center, 19, 0, TAU, 24, Color("ffc977"), 2.0, true)
+				draw_string(get_theme_default_font(), center + Vector2(-13, 5), "보호", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("ffe397"))
+				continue
 			var is_taken := occupied_cell_ids.has(cell_id) or reserved_cell_ids.has(cell_id)
 			var color := Color("ff917e") if is_taken else pad_color
 			var diamond := PackedVector2Array([center + Vector2(0, -18), center + Vector2(27, -2), center + Vector2(0, 15), center + Vector2(-27, -2)])

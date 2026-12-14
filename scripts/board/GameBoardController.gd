@@ -798,6 +798,7 @@ func end_render_warmup() -> void:
 	set_board_active(false)
 
 func stop_board_game() -> void:
+	if is_instance_valid(hud): hud.discard_field_activity()
 	_cancel_camera_follow()
 	set_board_active(false)
 	if quiz_modal:

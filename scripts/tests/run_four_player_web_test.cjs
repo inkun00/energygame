@@ -242,36 +242,53 @@ async function main() {
       passed('Four humans entered, started and reconnected with D1 and room lists unavailable');
       return;
     }
-    const actor = ss.findIndex(s => s.buttons.dice?.x !== undefined && !s.buttons.dice.disabled);
-    await click(actor, 'dice');
-    await waitFor(all => all.some(s => s.state !== 0 || s.turns > 0), 'real dice action');
-    // Let movement/quiz resolve using visible choices before scenario-selected rounds.
-    const turnDeadline = Date.now() + 45000;
-    let naturalGame = '';
-    while (Date.now() < turnDeadline) {
-      ss = await states();
-      await Promise.all(pages.map(async (page, i) => {
-        if (ss[i].quiz.active) {
-          const choice = ss[i].choices.find(c => c.x !== undefined && !c.disabled && c.answer === ss[i].quiz.answer);
-          if (choice) await page.mouse.click(choice.x, choice.y, { delay: 100 });
-        } else if (ss[i].buttons.quiz_next?.x !== undefined && !ss[i].buttons.quiz_next.disabled) {
-          await click(i, 'quiz_next');
-        } else if (ss[i].component_buttons?.some(c => c.x !== undefined)) {
-          await page.keyboard.press('1', { delay: 180 });
-        }
-      }));
-      if (ss.every(s => s.turns > 0 && !s.quiz.visible && s.state === 0)) break;
-      if (ss.some(s => s.mini?.id)) { naturalGame = ss.find(s => s.mini?.id).mini.id; break; }
-      await delay(500);
-    }
-    await capture('03-board-turn'); passed('Actual dice/board controls and local turn authority');
-    if (naturalGame) await playRound(naturalGame, 3, true);
-    const selectedGames = process.env.FOUR_PLAYER_GAMES ? process.env.FOUR_PLAYER_GAMES.split(',') : games;
-    for (let i = 0; i < selectedGames.length; i++) {
-      if (selectedGames[i] !== naturalGame) await playRound(selectedGames[i], i + 4);
+    const fieldLab = process.argv.includes('--field-lab');
+    if (!fieldLab) {
+      const actor = ss.findIndex(s => s.buttons.dice?.x !== undefined && !s.buttons.dice.disabled);
+      await click(actor, 'dice');
+      await waitFor(all => all.some(s => s.state !== 0 || s.turns > 0), 'real dice action');
+      // Let movement/quiz resolve using visible choices before scenario-selected rounds.
+      const turnDeadline = Date.now() + 45000;
+      let naturalGame = '';
+      while (Date.now() < turnDeadline) {
+        ss = await states();
+        await Promise.all(pages.map(async (page, i) => {
+          if (ss[i].quiz.active) {
+            const choice = ss[i].choices.find(c => c.x !== undefined && !c.disabled && c.answer === ss[i].quiz.answer);
+            if (choice) await page.mouse.click(choice.x, choice.y, { delay: 100 });
+          } else if (ss[i].buttons.quiz_next?.x !== undefined && !ss[i].buttons.quiz_next.disabled) {
+            await click(i, 'quiz_next');
+          } else if (ss[i].component_buttons?.some(c => c.x !== undefined)) {
+            await page.keyboard.press('1', { delay: 180 });
+          }
+        }));
+        if (ss.every(s => s.turns > 0 && !s.quiz.visible && s.state === 0)) break;
+        if (ss.some(s => s.mini?.id)) { naturalGame = ss.find(s => s.mini?.id).mini.id; break; }
+        await delay(500);
+      }
+      await capture('03-board-turn'); passed('Actual dice/board controls and local turn authority');
+      if (naturalGame) await playRound(naturalGame, 3, true);
+      const selectedGames = process.env.FOUR_PLAYER_GAMES ? process.env.FOUR_PLAYER_GAMES.split(',') : games;
+      for (let i = 0; i < selectedGames.length; i++) {
+        if (selectedGames[i] !== naturalGame) await playRound(selectedGames[i], i + 4);
+      }
     }
     await command(0, 'market_fixture');
     await waitFor(all => all.every(s => s.plan.active), 'shared facility planning');
+    if (fieldLab) {
+      await click(0, 'weather');
+      await delay(350);
+      await pages[0].mouse.click(172, 193, {delay:100});
+      await waitFor(all => all.every(s => s.plan.weather === 'cloud'), 'cloud forecast reaches all seats', 12000);
+      await click(0, 'request');
+      await delay(350);
+      await pages[0].mouse.click(395, 193, {delay:100});
+      await waitFor(all => all.every(s => s.plan.request === 1), 'protect the field', 12000);
+      await Promise.all(pages.map((_, i) => click(i, 'reason')));
+      ss = await waitFor(all => all.every(s => Object.keys(s.plan.reasons).length === 4), 'four personal reasons', 12000);
+      equalAll(ss, s => s.plan.reasons, 'reasons shared');
+      passed('Shared forecast, habitat and reasons');
+    }
     await capture('20-shared-plan');
     await Promise.all(pages.map((_, i) => click(i, 'plan_confirm')));
     await waitFor(all => all.every(s => s.construction), 'all four plan confirmations -> construction');
@@ -305,13 +322,37 @@ async function main() {
     await capture('23-ending'); equalAll(ss, s => [s.players, s.built, s.placements], 'final state');
     await waitFor(all => all.every(s => !s.ending_visible && s.buttons.return?.x !== undefined), 'final results', 45000);
     await capture('24-final-results'); passed('Exactly one ending and matching final state on four screens');
-    hostHasLeft = true;
-    await command(0, 'host_leave');
-    await waitFor(all => all.slice(1).every(s => s.paused && s.buttons.recovery_leave?.x !== undefined), 'host loss recovery overlay');
-    await capture('25-host-lost');
-    await Promise.all([1, 2, 3].map(i => click(i, 'recovery_leave')));
-    await waitFor(all => all.every(s => s.lobby && !s.online && !s.session), 'host leave returns everyone to lobby');
-    await capture('26-host-left'); passed('Host loss shows recovery and safe lobby exit on all clients');
+    if (fieldLab) {
+      await click(1, 'journal');
+      await click(2, 'school');
+      await delay(900);
+      hostHasLeft = true;
+      await click(0, 'return');
+      await waitFor(all => all[0].lobby && !all[0].session, 'host exits while classmates write');
+      await delay(1800);
+      assert((await states()).slice(1).every(s => !s.paused), 'no reconnect barrier after results');
+      await capture('24-field-lab');
+      await pages[1].keyboard.type('Store daylight power.');
+      await pages[1].mouse.click(793, 370);
+      const download = pages[1].waitForEvent('download', {timeout:10000});
+      await pages[1].mouse.click(1100, 636);
+      const artifact = await download;
+      const html = fs.readFileSync(await artifact.path(), 'utf8');
+      assert(html.includes('Store daylight power.') && html.includes('흐린 낮') && html.includes('밭 지키기') && html.includes('교실'));
+      await pages[1].keyboard.press('Escape');
+      await pages[2].keyboard.press('Escape');
+      await waitFor(all => all.slice(1).every(s => s.buttons.return?.x !== undefined), 'exit both postgame screens');
+      passed('Independent journal download and school mission');
+    }
+    if (!hostHasLeft) {
+      hostHasLeft = true;
+      await click(0, 'return');
+    }
+    await delay(1400);
+    assert((await states()).slice(1).every(s => !s.paused && s.buttons.return?.x !== undefined), 'finished seats stay on their own results');
+    await Promise.all([1, 2, 3].map(i => click(i, 'return')));
+    await waitFor(all => all.every(s => s.lobby && !s.online && !s.session), 'independent lobby exits');
+    await capture('26-host-left'); passed('Independent postgame after host exit');
     assert.equal(errors.length, 0, errors.join('\n'));
     console.log('[PASS] Four-browser complete online scenario');
   } catch (error) {

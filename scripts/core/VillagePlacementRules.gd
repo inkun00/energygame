@@ -27,12 +27,18 @@ const PLACEMENT_CELLS := {
 	"geothermal_field": [Vector2(0.77, 0.73), Vector2(0.85, 0.75), Vector2(0.78, 0.81), Vector2(0.90, 0.86)]
 }
 
-static func resolve_placement(project: Dictionary, requested: Vector2, existing: Dictionary) -> Vector2:
+static func protected_cell(request: int, terrain: String, index: int) -> bool:
+	return (request == 1 and terrain == "solar_field" and index < 2) or (request == 2 and terrain == "wind_coast") or (request == 3 and terrain == "riverbank" and index < 2)
+
+static func resolve_placement(project: Dictionary, requested: Vector2, existing: Dictionary, request: int = 0) -> Vector2:
 	if not requested.is_finite():
 		return INVALID_POSITION
 	var use_default := requested == INVALID_POSITION
 	for terrain in project.get("terrains", []):
-		for cell: Vector2 in PLACEMENT_CELLS.get(terrain, []):
+		var cells: Array = PLACEMENT_CELLS.get(terrain, [])
+		for index in range(cells.size()):
+			if protected_cell(request, terrain, index): continue
+			var cell: Vector2 = cells[index]
 			if not use_default and cell.distance_to(requested) > CELL_EPSILON:
 				continue
 			var occupied := false

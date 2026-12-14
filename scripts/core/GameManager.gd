@@ -34,10 +34,11 @@ signal component_choice_changed(state)
 signal team_plan_changed(state)
 signal energy_trial_changed(state)
 
+const VillageChallenge = preload("res://scripts/core/VillageChallenge.gd")
 const EnergyTrial = preload("res://scripts/core/VillageEnergyTrial.gd")
 var component_choices: Dictionary = {}
 var component_choice_serial := 0
-var team_plan: Dictionary = {"active": false, "remaining": 20.0, "choices": {}, "ready": {}}
+var team_plan: Dictionary = {"active": false, "remaining": 20.0, "choices": {}, "ready": {}, "weather": "clear", "request": 0, "reasons": {}}
 var energy_trial: Dictionary = {}
 var energy_trial_retries := 0
 var previous_energy_trial: Dictionary = {}
@@ -146,7 +147,7 @@ const MINIGAME_DEFINITIONS := {
 	},
 	"standby_hunt": {
 		"id": "standby_hunt", "icon": "🔌", "title": "대기전력 플러그 레이스",
-		"objective": "집 안 가구를 뛰어넘어 이동하며 꺼졌는데도 전력을 쓰는 기기의 플러그만 뽑아 0 W로 만드세요.",
+		"objective": "거실에서 차고까지 방을 지나며 대기 중인 기기의 플러그를 뽑아 0 W로 만드세요.",
 		"lesson": "꺼진 기기의 플러그를 뽑으면 대기전력이 0 W가 됩니다. 작동 중인 스피커·토스터·냉장고 등의 전원을 끄면 안 됩니다.",
 		"input_hint": "A/D 이동 · W/↑ 점프 · Space 플러그 뽑기", "accent": "ff9f68",
 		"controls": [
@@ -154,7 +155,7 @@ const MINIGAME_DEFINITIONS := {
 			{"key": "W / ↑", "action": "소파·가구 뛰어넘기"},
 			{"key": "Space", "action": "기기 앞에서 플러그 뽑기"}
 		],
-		"tip": "'전원 꺼짐' 상태인데 W가 표시되는 기기만 뽑으세요! '사용 중'인 기기를 끄면 감점됩니다."
+		"tip": "방마다 기기가 달라요. ‘대기 중’이면 플러그를 뽑고, ‘사용 중’이면 그대로 지나가세요."
 	},
 	"hydro_gate": {
 		"id": "hydro_gate", "icon": "💧", "title": "수력 발전 낙차 타이밍",
@@ -1425,30 +1426,28 @@ func _generate_ai_minigame_score(player_idx: int) -> int:
 		_last_ai_minigame_stats["grid_average_gap"] = average_gap
 		return SMART_GRID_BALANCE.score_for_average_gap(average_gap) if ever_adjusted else 0
 	if str(active_minigame.get("id", "")) == "standby_hunt":
-		# AI도 꺼진 기기의 플러그를 실제로 뽑은 경우에만 점수를 얻습니다.
-		# 작동 중인 기기를 지나가는 것과 집을 완주하는 것에는 점수가 없습니다.
-		# 가구 점프에 실패한 웨이브에서는 시간을 허비해 기기 점검 기회를 잃습니다.
+		# 사람과 같은 코스에서 제한 시간 내에 도달한 기기만 점검합니다.
+		var course_rng := RandomNumberGenerator.new()
+		course_rng.seed = round_seed
 		var simulated_score := 0
 		var successful_cuts := 0
 		var cuts := 0
 		var recognition_skill := rng.randf_range(0.62, 0.91)
-		var jump_skill := rng.randf_range(0.66, 0.93)
-		for wave_index in range(12):
-			if wave_index in [2, 5, 8] and rng.randf() > jump_skill:
-				continue
-			var waste_count := 2 if rng.randf() < 0.34 else 1
-			for waste_index in range(waste_count):
+		var pace := STANDBY_POWER_HUNT.RUN_SPEED * rng.randf_range(0.72, 0.94)
+		var distance := 1.0 + pace * float(active_minigame.get("duration", MINIGAME_DURATION_SECONDS))
+		for device in STANDBY_POWER_HUNT.DEVICES.for_round(course_rng):
+			if float(device["x"]) > distance:
+				break
+			if bool(device["waste"]):
 				cuts += 1
-				var standby_watts := rng.randi_range(2, 4)
 				if rng.randf() <= recognition_skill:
 					successful_cuts += 1
-					simulated_score += STANDBY_POWER_HUNT.score_for_saved_watts(standby_watts)
+					simulated_score += STANDBY_POWER_HUNT.score_for_saved_watts(int(device["standby"]))
 				else:
 					simulated_score = maxi(0, simulated_score - 24)
-			for active_index in range(3 - waste_count):
-				if rng.randf() > recognition_skill:
-					cuts += 1
-					simulated_score = maxi(0, simulated_score - 48)
+			elif rng.randf() > recognition_skill:
+				cuts += 1
+				simulated_score = maxi(0, simulated_score - 48)
 		_record_ai_simulation_stats(successful_cuts, cuts)
 		return maxi(0, simulated_score)
 	if str(active_minigame.get("id", "")) == "hydro_gate":
@@ -1871,7 +1870,7 @@ func _reset_learning_flow() -> void:
 	team_parts.clear()
 	component_choices.clear()
 	component_choice_serial = 0
-	team_plan = {"active": false, "remaining": 20.0, "choices": {}, "ready": {}}
+	team_plan = {"active": false, "remaining": 20.0, "choices": {}, "ready": {}, "weather": "clear", "request": 0, "reasons": {}}
 	energy_trial.clear()
 	energy_trial_retries = 0
 	previous_energy_trial.clear()
@@ -1988,8 +1987,42 @@ func select_team_project(player_idx: int, project_idx: int) -> bool:
 		return false
 	if not is_game_active and not bool(team_plan.get("active", false)):
 		return false
+	if team_plan["choices"].get(player_idx, -1) != project_idx:
+		team_plan.get("reasons", {}).erase(player_idx)
 	team_plan["choices"][player_idx] = project_idx
 	team_plan["ready"].erase(player_idx)
+	team_plan_changed.emit(get_team_plan_state())
+	return true
+
+func choose_village_conditions(weather: String, request: int) -> bool:
+	if guided_tutorial_active or (NetworkManager.is_online and not NetworkManager.is_host) or not team_plan.get("active", false):
+		return false
+	if weather not in VillageChallenge.SKIES or request < 0 or request >= VillageChallenge.REQUESTS.size():
+		return false
+	if weather == trial_weather() and request == int(team_plan.get("request", 0)): return true
+	if not team_plan.get("extended", false):
+		team_plan["remaining"] += 25.0
+		team_plan["extended"] = true
+	team_plan["revision"] = int(team_plan.get("revision", 0)) + 1
+	team_plan["weather"] = weather
+	team_plan["request"] = request
+	team_plan["ready"] = {}
+	team_plan_changed.emit(get_team_plan_state())
+	return true
+
+func trial_weather() -> String:
+	return str(team_plan.get("weather", "clear"))
+
+func set_plan_reason(player_idx: int, project_idx: int, reason: int) -> bool:
+	if player_idx < 0 or player_idx >= players.size() or reason < -1 or reason > 1 or project_idx < 0 or project_idx >= CONSTRUCTION_PROJECTS.size():
+		return false
+	if NetworkManager.is_online and not NetworkManager.is_host:
+		NetworkManager.request_learning_action("team_reason", {"player_idx": player_idx, "project_idx": project_idx, "reason": reason})
+		return true
+	if not team_plan.get("active", false) or team_plan["choices"].get(player_idx, -1) != project_idx or team_plan["ready"].has(player_idx):
+		return false
+	if not team_plan.has("reasons"): team_plan["reasons"] = {}
+	team_plan["reasons"][player_idx] = reason
 	team_plan_changed.emit(get_team_plan_state())
 	return true
 
@@ -2014,12 +2047,13 @@ func _start_team_planning_phase() -> void:
 	for idx in range(players.size()):
 		if not team_plan["choices"].has(idx):
 			team_plan["choices"][idx] = [0, 3, 2, 4][idx % 4]
+		if players[idx].get("is_ai", false): team_plan["reasons"][idx] = 0
 	team_plan_changed.emit(get_team_plan_state())
 	status_message_posted.emit("모은 부품으로 어떤 시설을 지을까요? 친구들과 골라 보세요.")
 
 func confirm_team_plan(player_idx: int) -> bool:
 	if NetworkManager.is_online and not NetworkManager.is_host:
-		NetworkManager.request_learning_action("team_confirm", {"player_idx": player_idx})
+		NetworkManager.request_learning_action("team_confirm", {"player_idx": player_idx, "revision": team_plan.get("revision", 0)})
 		return true
 	if not bool(team_plan.get("active", false)) or player_idx < 0 or player_idx >= players.size():
 		return false
@@ -2048,7 +2082,7 @@ func _finish_team_planning() -> void:
 func _start_energy_trial() -> void:
 	village_construction_active = false
 	village_ai_construction_running = false
-	energy_trial = EnergyTrial.create_state(built_project_ids, players.size(), _donated_plant_ids())
+	energy_trial = EnergyTrial.create_state(built_project_ids, players.size(), _donated_plant_ids(), trial_weather())
 	energy_trial["ready"] = {}
 	energy_trial["retry_available"] = energy_trial_retries < 1
 	energy_trial["retry_count"] = energy_trial_retries
@@ -2130,7 +2164,7 @@ func _apply_trial_redesign(remove_project: int, support_project: int) -> bool:
 	var placements := built_project_placements.duplicate(true)
 	placements.erase(remove_project)
 	var project: Dictionary = CONSTRUCTION_PROJECTS[support_project]
-	var placement := VILLAGE_PLACEMENT_RULES.resolve_placement(project, VILLAGE_PLACEMENT_RULES.INVALID_POSITION, placements)
+	var placement := VILLAGE_PLACEMENT_RULES.resolve_placement(project, VILLAGE_PLACEMENT_RULES.INVALID_POSITION, placements, int(team_plan.get("request", 0)))
 	if placement == VILLAGE_PLACEMENT_RULES.INVALID_POSITION:
 		return false
 	if remove_project != -1:
@@ -2156,10 +2190,10 @@ func _grant_first_plant_parts(project_id: int) -> void:
 	var recipes: Array[int] = [project_id]
 	var proposed := built_project_ids.duplicate()
 	proposed.append(project_id)
-	if not EnergyTrial.forecast(proposed)["can_cover"]:
+	if not EnergyTrial.forecast(proposed, trial_weather())["can_cover"]:
 		# Allow an empty-handed team to design a viable grid on its one retry.
 		for companion in [3, 2, 0, 1, 4, 5, 6]:
-			if companion not in proposed and EnergyTrial.forecast(proposed + [companion])["can_cover"]:
+			if companion not in proposed and EnergyTrial.forecast(proposed + [companion], trial_weather())["can_cover"]:
 				recipes.append(companion)
 				break
 	var needed := {}
@@ -2829,7 +2863,7 @@ func build_village_project(project_index: int, player_idx: int = -1, map_positio
 	var project: Dictionary = CONSTRUCTION_PROJECTS[project_index]
 	# Validate the shared cell before spending any team material. Two remote
 	# builders may select the same free pad before either receives the other's RPC.
-	var placement := VILLAGE_PLACEMENT_RULES.resolve_placement(project, map_position, built_project_placements)
+	var placement := VILLAGE_PLACEMENT_RULES.resolve_placement(project, map_position, built_project_placements, int(team_plan.get("request", 0)))
 	if placement == VILLAGE_PLACEMENT_RULES.INVALID_POSITION:
 		return false
 	village_finished_players.erase(player_idx)
@@ -3014,8 +3048,8 @@ func _choose_ai_village_project(player_idx: int) -> int:
 		first.append(a)
 		var second := built_project_ids.duplicate()
 		second.append(b)
-		var first_supply: Dictionary = EnergyTrial.forecast(first)
-		var second_supply: Dictionary = EnergyTrial.forecast(second)
+		var first_supply: Dictionary = EnergyTrial.forecast(first, trial_weather())
+		var second_supply: Dictionary = EnergyTrial.forecast(second, trial_weather())
 		return float(first_supply["coverage"]) + float(first_supply["night_coverage"]) > float(second_supply["coverage"]) + float(second_supply["night_coverage"])
 	)
 	return candidates[0]

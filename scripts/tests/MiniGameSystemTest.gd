@@ -1,6 +1,7 @@
 extends SceneTree
 
 const BOARD_GRID = preload("res://scripts/board/BoardGrid.gd")
+const MINIGAME_INPUT = preload("res://scripts/minigames/MiniGameInput.gd")
 
 var failures: Array[String] = []
 
@@ -192,7 +193,7 @@ func _run() -> void:
 			_check(modal.grid_arcade.finalize_balance_score() == wide_gap_score, "종료 점수도 전체 시간 평균 오차의 실제 점수와 같아야 합니다.")
 		if str(game_id_variant) == "standby_hunt" and is_instance_valid(modal.standby_arcade):
 			var standby_game = modal.standby_arcade
-			_check(standby_game.barrier_records.size() == 3, "거실·주방·세탁실에 점프로 넘어야 하는 가구가 있어야 합니다.")
+			_check(standby_game.barrier_records.size() > 3, "집 안을 지나 후반 구간에서도 점프로 가구를 넘어야 합니다.")
 			for barrier_variant in standby_game.barrier_records:
 				var barrier: Dictionary = barrier_variant
 				var from_x: float = float(barrier["x"]) - float(barrier["half_width"]) - 0.2
@@ -205,20 +206,18 @@ func _run() -> void:
 				standby_game.hero.position.y = standby_game.GROUND_Y
 				standby_game.vertical_velocity = 0.0
 			var active_names: Array[String] = []
-			for spec in standby_game.DEVICE_SPECS:
-				_check(spec["scene"] is PackedScene and str((spec["scene"] as PackedScene).resource_path).ends_with(".glb"), "전자제품은 코드 도형이 아닌 CC0 GLB 모델로 표현해야 합니다.")
-				if not bool(spec["can_standby"]):
-					active_names.append(str(spec["name"]))
-			_check("음악 재생 스피커" in active_names and "조리 중 토스터" in active_names and "냉장고" in active_names, "정상 사용 중인 스피커·토스터·냉장고가 항상 배치되어야 합니다.")
 			var waste_record: Dictionary = {}
 			var active_record: Dictionary = {}
-			for device_record_variant in modal.standby_arcade.device_records:
+			for device_record_variant in standby_game.device_records:
 				var device_record: Dictionary = device_record_variant
+				if bool(device_record.powered) and not bool(device_record.waste):
+					active_names.append(str(device_record.name))
 				if bool(device_record["waste"]) and waste_record.is_empty():
 					waste_record = device_record
 				elif not bool(device_record["waste"]) and active_record.is_empty():
 					active_record = device_record
-			_check(not waste_record.is_empty() and not active_record.is_empty(), "각 대기전력 웨이브에는 차단할 기기와 사용 중인 기기가 함께 있어야 합니다.")
+			_check("음악 재생 스피커" in active_names and "조리 중 토스터" in active_names and "냉장고" in active_names, "정상 사용 중인 스피커·토스터·냉장고가 항상 배치되어야 합니다.")
+			_check(not waste_record.is_empty() and not active_record.is_empty(), "코스에는 차단할 기기와 사용 중인 기기가 함께 있어야 합니다.")
 			if not waste_record.is_empty() and not active_record.is_empty():
 				modal.standby_arcade._resolve_device(active_record, false)
 				_check(modal.score == 0, "사용 중인 기기를 지나가거나 걷기만 해서는 대기전력 절감 점수를 얻지 않아야 합니다.")
@@ -229,12 +228,7 @@ func _run() -> void:
 				active_record["resolved"] = false
 				modal.standby_arcade._resolve_device(active_record, true)
 				_check(modal.score == maxi(0, standby_score - 48), "사용 중인 기기의 전원을 끄면 48점이 감점되어야 합니다.")
-				var before_next_house: int = modal.score
-				var unresolved_penalty := 0
-				for record in standby_game.device_records:
-					if not bool(record["resolved"]) and bool(record["waste"]): unresolved_penalty += 24
-				modal.standby_arcade._start_new_lap()
-				_check(modal.score == maxi(0,before_next_house-unresolved_penalty), "다음 집에 도착하면 놓친 대기 기기만 감점하고 완주 점수를 주지 않아야 합니다.")
+			_check(_test_standby_course(modal, game_manager.MINIGAME_DURATION_SECONDS), "플러그 레이스의 후반 코스 검사를 끝까지 실행해야 합니다.")
 		if str(game_id_variant) == "hydro_gate" and is_instance_valid(modal.hydro_arcade):
 			var hydro = modal.hydro_arcade
 			_check(hydro.gate_doors.size() == 3 and hydro.active_channels.size() == 3, "서로 다른 높이의 세 수문과 발전 수로가 있어야 합니다.")
@@ -535,6 +529,69 @@ func _run() -> void:
 	else:
 		print("[MiniGameTest] FAIL · %d issue(s)" % failures.size())
 		quit(1)
+
+func _test_standby_course(modal: Node, round_seconds: float) -> bool:
+	var game = modal.standby_arcade
+	var rooms: Array = game.ROOM_LAYOUT.ROOMS
+	var room_names := {}
+	var device_names := {}
+	var model_paths := {}
+	var room_devices := {}
+	var late_device: Dictionary = {}
+	for room in rooms:
+		room_names[room.name] = true
+	_check(room_names.size() == rooms.size() and rooms.size() > 4, "방 이름은 라운드 도중 반복되지 않아야 합니다.")
+	var furthest_x: float = game.hero.position.x + game.RUN_SPEED * round_seconds
+	_check(float(rooms.back().start) < furthest_x and game.COURSE_END >= furthest_x, "마지막 방에 달려갈 수 있고, 최고 속도로 달려도 경기 시간보다 먼저 코스가 끝나지 않아야 합니다.")
+	for item in game.device_records:
+		var record: Dictionary = item
+		device_names[record.name] = true
+		var model: Node3D = record.model
+		model_paths[model.scene_file_path] = true
+		_check(model.scene_file_path.ends_with(".glb"), "각 기기에 볼 수 있는 GLB 모델이 있어야 합니다.")
+		var expected_room: String = rooms[0].name
+		for room in rooms:
+			if float(room.start) > float(record.x): break
+			expected_room = room.name
+		_check(record.room == expected_room, "%s의 배치 위치와 방 이름이 일치해야 합니다." % record.name)
+		room_devices[record.room] = true
+		if float(record.x) > 47.0 and record.waste:
+			late_device = record
+	_check(room_devices.size() == rooms.size(), "끝 방까지 모든 방에 전자기기가 있어야 합니다.")
+	_check(device_names.size() == game.device_records.size() and model_paths.size() == game.device_records.size(), "지나온 기기의 이름과 모델이 후반에 다시 등장하지 않아야 합니다.")
+
+	# Walk across the former lap ending, then return through the same doorway.
+	var next_room: Dictionary = rooms[4]
+	game.hero.position.x = minf(46.0, float(next_room.start) - 1.6)
+	game.run_velocity = 0.0
+	var saved_before: int = game.saved_watts
+	var attempts_before: int = modal.attempts
+	var initial_course: Node3D = game.course_root
+	for tick in range(120):
+		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [KEY_D])
+		if game.hero.position.x > maxf(47.0, float(next_room.start) + 0.8): break
+	_check(game.hero.position.x > 47.0 and game.room_index == 4 and str(next_room.name) in game.progress_label.text, "옛 완주 지점을 걸어 넘으면 다음 방 이름이 표시되어야 합니다.")
+	_check(game.course_root == initial_course and game.saved_watts == saved_before and modal.attempts == attempts_before, "방을 넘어도 코스와 절감량이 이어지고, 미방문 기기 때문에 감점되지 않아야 합니다.")
+	for device in game.device_records:
+		if float(device.x) > game.hero.position.x:
+			_check(not device.resolved and device.miss_deadline < 0, "아직 방문하지 않은 %s의 플러그를 점검할 기회가 남아야 합니다." % device.name)
+	for tick in range(120):
+		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [KEY_A])
+		if game.hero.position.x < float(next_room.start) - 0.2: break
+	_check(game.room_index == 3 and str(rooms[3].name) in game.progress_label.text, "문을 되돌아가면 이전 방을 다시 탐색할 수 있어야 합니다.")
+
+	_check(not late_device.is_empty(), "후반에도 차단할 수 있는 대기 기기가 있어야 합니다.")
+	if not late_device.is_empty():
+		game.hero.position.x = late_device.x
+		game.hero.position.y = game.GROUND_Y + float(late_device.level)
+		game.run_velocity = 0.0
+		var correct_before: int = modal.correct
+		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [KEY_SPACE])
+		_check(late_device.disconnected and "0 W" in late_device.label.text and modal.correct == correct_before + 1, "후반 기기에서도 차단 키를 누르면 0 W가 되고 정답을 기록해야 합니다.")
+		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [])
+		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [KEY_SPACE])
+		_check(game.saved_watts == saved_before + int(late_device.watt) and modal.correct == correct_before + 1, "이미 차단한 후반 기기의 절감량과 정답을 두 번 기록하지 않아야 합니다.")
+	return true
 
 func _test_team_parts(gm: Node) -> void:
 	var seats: Array[Dictionary] = []

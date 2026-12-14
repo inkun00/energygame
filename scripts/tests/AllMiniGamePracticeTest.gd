@@ -5,7 +5,7 @@ const FIELDS := {
 	"solar_align": ["sun_position_index", "panel_gate_index", "lane_choice_made"],
 	"wind_rhythm": ["phase_index", "turbine_yaw", "wind_angle", "wind_speed"],
 	"grid_balance": ["demand", "supply", "measurement_time", "gap_integral"],
-	"standby_hunt": ["saved_watts", "lap_index", "play_elapsed"],
+	"standby_hunt": ["saved_watts", "room_index", "play_elapsed"],
 	"hydro_gate": ["water_level", "open_gate", "generated_kwh", "elapsed"],
 	"energy_sort": ["item_step", "hero_x", "retrying_item"],
 	"battery_relay": ["battery_units", "cargo", "elapsed"],
@@ -28,6 +28,9 @@ func _snapshot(id: String, arcade: Node) -> Array:
 	var result: Array = []
 	for field in FIELDS[id]:
 		result.append(arcade.get(field))
+	if id == "standby_hunt":
+		for device in arcade.device_records:
+			result.append([device.name, device.waste, device.watt, device.resolved])
 	return result
 
 func _tap(arcade: Node, key: Key) -> void:

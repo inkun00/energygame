@@ -4,6 +4,15 @@ class_name LearningVillageUI
 signal stage_visibility_changed(blocking: bool)
 signal practice_adventure_requested
 
+const Challenge = preload("res://scripts/core/VillageChallenge.gd")
+const Panorama = preload("res://scripts/ui/ForecastPanorama.gd")
+var weather_picker: OptionButton
+var request_picker: OptionButton
+var reason_buttons: Array[Button] = []
+var reason_label: Label
+var forecast_hint: Label
+var sky: Control
+
 const UI = preload("res://scripts/ui/CommercialUI.gd")
 const EnergyVillageView = preload("res://scripts/ui/VillageEnergyView.gd")
 const TrialRules = preload("res://scripts/core/VillageEnergyTrial.gd")
@@ -122,15 +131,16 @@ func _ready() -> void:
 	resized.connect(_fit_layout)
 
 func _fit_layout() -> void:
-	if is_instance_valid(plan_grid): plan_grid.columns = 2 if size.x < 1150 else 3
+	if screen == "plan":
+		for button in plan_buttons: button.custom_minimum_size.y = 96 if size.x < 1160 else 72
 	var compact := size.y < 660
 	column.add_theme_constant_override("separation", 8 if compact else 12)
 	content.add_theme_constant_override("separation", 8 if compact else 12)
 	heading.add_theme_font_size_override("font_size", 26 if compact else 30)
-	panel.offset_top = 24 if screen == "trial" else 55
+	panel.offset_top = 24 if screen == "trial" or (screen == "plan" and not GameManager.guided_tutorial_active) else 55
 	panel.offset_bottom = -28 if screen == "trial" else -30
-	panel.offset_left = 32 if screen == "trial" else 52
-	panel.offset_right = -32 if screen == "trial" else -52
+	panel.offset_left = 32 if screen in ["trial", "plan"] else 52
+	panel.offset_right = -32 if screen in ["trial", "plan"] else -52
 	for view in district_views:
 		view["flow"].add_theme_font_size_override("font_size", 15 if compact else 16)
 		view["supply_label"].add_theme_font_size_override("font_size", 16 if compact else 17)
@@ -170,6 +180,7 @@ func _button(value: String, action: Callable, primary: bool = false) -> Button:
 
 func _image(path: String, minimum: Vector2) -> TextureRect:
 	var result := TextureRect.new()
+	result.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	result.custom_minimum_size = minimum
 	result.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	result.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -258,6 +269,7 @@ func _show_screen(value: String) -> void:
 		_clear_children(footer)
 		option_buttons.clear()
 		plan_buttons.clear()
+		reason_buttons.clear()
 		plan_recipe_labels.clear()
 		plan_player_labels.clear()
 		mode_buttons.clear()
@@ -265,6 +277,7 @@ func _show_screen(value: String) -> void:
 		facility_images.clear()
 		energy_village_view = null
 		shown_phase = ""
+		subheading.show()
 		match screen:
 			"component": _build_component()
 			"plan": _build_plan()
@@ -347,88 +360,196 @@ func _component_use(item_id: String, preferred: int) -> String:
 func _choose_component(item_id: String, token: int) -> void:
 	GameManager.choose_quiz_component(_local_index(), item_id, token)
 
+func _picker(title: String, options: Array) -> OptionButton:
+	var picker := OptionButton.new()
+	picker.name = title
+	for option in options: picker.add_item(option)
+	picker.custom_minimum_size = Vector2(152, 38)
+	picker.add_theme_font_size_override("font_size", 17)
+	picker.get_popup().add_theme_font_size_override("font_size", 18)
+	picker.get_popup().add_theme_constant_override("v_separation", 11)
+	UI.apply_secondary_button(picker)
+	return picker
+
 func _build_plan() -> void:
 	heading.text = "우리 마을의 발전소 계획"
-	subheading.text = "모둠 부품으로 재생에너지 발전소를 한 곳 이상 지어요. 전기를 저장하거나 아낄 시설도 추천해 보세요."
+	subheading.hide()
+	var landscape := MarginContainer.new()
+	landscape.name = "Forecast"
+	content.add_child(landscape)
+	sky = Panorama.new()
+	landscape.add_child(sky)
+	var controls := VBoxContainer.new()
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_left", 12)
+	inset.add_theme_constant_override("margin_top", 8)
+	inset.add_theme_constant_override("margin_bottom", 9)
+	landscape.add_child(inset)
+	inset.add_child(controls)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(row)
+	row.add_theme_constant_override("separation", 9)
+	controls.add_child(row)
+	row.add_child(_label("예보", 16, UI.GOLD))
+	weather_picker = _picker("Weather", Challenge.NAMES)
+	row.add_child(weather_picker)
+	row.add_child(_label("주민 부탁", 16, UI.GOLD))
+	request_picker = _picker("Resident", Challenge.REQUESTS)
+	row.add_child(request_picker)
+	for picker in [weather_picker, request_picker]:
+		picker.add_theme_color_override("font_disabled_color", Color("e1f4ef"))
+		picker.disabled = GameManager.guided_tutorial_active or (NetworkManager.is_online and not NetworkManager.is_host)
+		picker.tooltip_text = "기본 조건으로 연습해요." if GameManager.guided_tutorial_active else "방장이 심화 조건을 고르면 첫 변경 때 25초가 늘어나요."
+		picker.item_selected.connect(_choose_conditions)
+	forecast_hint = _label("", 16)
+	forecast_hint.add_theme_constant_override("outline_size", 4)
+	forecast_hint.add_theme_color_override("font_outline_color", Color("163842"))
+	controls.add_child(forecast_hint)
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 16)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(body)
 	var scroll := ScrollContainer.new()
+	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(scroll)
-	var grid := GridContainer.new()
-	plan_grid = grid
-	grid.columns = 2 if size.x < 1150 else 3
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	scroll.add_child(grid)
-	for idx in range(GameManager.CONSTRUCTION_PROJECTS.size()):
+	body.add_child(scroll)
+	plan_grid = GridContainer.new()
+	plan_grid.columns = 2
+	plan_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	plan_grid.add_theme_constant_override("h_separation", 10)
+	plan_grid.add_theme_constant_override("v_separation", 6)
+	scroll.add_child(plan_grid)
+	for idx in GameManager.CONSTRUCTION_PROJECTS.size():
 		var project: Dictionary = GameManager.CONSTRUCTION_PROJECTS[idx]
-		var card := VBoxContainer.new()
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(card)
-		var button := _button(str(project["name"]), _recommend_project.bind(idx))
-		button.icon = load(str(project["image"]))
-		button.expand_icon = true
-		button.add_theme_constant_override("icon_max_width", 62)
-		button.custom_minimum_size = Vector2(210, 76)
-		button.add_theme_font_size_override("font_size", 18)
-		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		card.add_child(button)
+		var button := _button("", _recommend_project.bind(idx))
+		button.name = "Facility%d" % idx
+		button.clip_contents = true
+		button.custom_minimum_size = Vector2(205, 78)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.tooltip_text = "%s · %s\n%s" % [project.name, project.terrain_label, PROJECT_PURPOSES[idx]]
+		plan_grid.add_child(button)
+		var details := HBoxContainer.new()
+		details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(details)
+		details.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+		details.add_child(_image(project.image, Vector2(58, 57)))
+		var lines := VBoxContainer.new()
+		lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lines.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lines.alignment = BoxContainer.ALIGNMENT_CENTER
+		lines.add_theme_constant_override("separation", 0)
+		details.add_child(lines)
+		var title := _label(project.name, 17)
+		var purpose := _label(PROJECT_PURPOSES[idx], 14, UI.TEXT_MUTED)
+		var recipe := _label("", 14)
+		for part in [title, purpose, recipe]:
+			part.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			lines.add_child(part)
 		plan_buttons.append(button)
-		var purpose := _label(PROJECT_PURPOSES[idx], 16, UI.TEXT_MUTED)
-		purpose.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		card.add_child(purpose)
-		var recipe := _label("", 16)
 		recipe.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		card.add_child(recipe)
+		recipe.max_lines_visible = 2
 		plan_recipe_labels.append(recipe)
-	var players := VBoxContainer.new()
-	players.custom_minimum_size.x = 265
-	players.add_theme_constant_override("separation", 14)
-	row.add_child(players)
-	players.add_child(_label("친구들의 추천", 22, UI.GOLD))
-	for idx in range(GameManager.players.size()):
-		var label := _label("", 18)
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		players.add_child(label)
+	var group := PanelContainer.new()
+	group.custom_minimum_size.x = 310
+	group.add_theme_stylebox_override("panel", UI.padded_panel(UI.INK, UI.BORDER_MUTED, 10))
+	body.add_child(group)
+	var stack := VBoxContainer.new()
+	group.add_child(stack)
+	stack.add_child(_label("친구들의 추천", 19, UI.GOLD))
+	for idx in GameManager.players.size():
+		var person := HBoxContainer.new()
+		person.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		person.add_theme_constant_override("separation", 8)
+		stack.add_child(person)
+		person.add_child(_image(GameManager.players[idx].get("char_icon", ""), Vector2(42, 39)))
+		var label := _label("", 15)
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		person.add_child(label)
 		plan_player_labels.append(label)
+	reason_label = _label("추천 이유", 17, UI.GOLD)
+	footer.add_child(reason_label)
+	for i in [0, 1, -1]:
+		var option := _button("", _choose_reason.bind(i))
+		option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		option.size_flags_stretch_ratio = 0.63 if i < 0 else 1.0
+		option.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		option.add_theme_font_size_override("font_size", 16)
+		footer.add_child(option)
+		reason_buttons.append(option)
 	plan_ready_button = _button("추천 완료", _confirm_plan, true)
 	footer.add_child(plan_ready_button)
-	var focusables: Array[Button] = plan_buttons.duplicate()
+	var focusables: Array[Button] = []
+	if not weather_picker.disabled: focusables.append_array([weather_picker, request_picker])
+	focusables.append_array(plan_buttons)
+	focusables.append_array(reason_buttons)
 	focusables.append(plan_ready_button)
 	_link_focus(focusables)
 	var own := int(plan_state.get("choices", {}).get(_local_index(), 0))
 	call_deferred("_focus_if_visible", plan_buttons[clampi(own, 0, plan_buttons.size() - 1)])
 
+func _choose_conditions(_idx: int) -> void:
+	GameManager.choose_village_conditions(Challenge.SKIES[weather_picker.selected], request_picker.selected)
+
+func _choose_reason(idx: int) -> void:
+	GameManager.set_plan_reason(_local_index(), int(plan_state.choices.get(_local_index(), -1)), idx)
+
 func _update_plan() -> void:
 	timer_label.text = "%d초" % ceili(float(plan_state.get("remaining", 20.0)))
 	var choices: Dictionary = plan_state.get("choices", {})
 	var ready: Dictionary = plan_state.get("ready", {})
+	var reasons: Dictionary = plan_state.get("reasons", {})
+	var weather := str(plan_state.get("weather", "clear"))
+	var request := int(plan_state.get("request", 0))
+	sky.set_weather(weather)
+	weather_picker.select(maxi(0, Challenge.SKIES.find(weather)))
+	request_picker.select(request)
+	forecast_hint.text = Challenge.HINTS[weather_picker.selected]
+	if request > 0: forecast_hint.text += "   ·   " + Challenge.RESIDENTS[request]
+	var own := int(choices.get(_local_index(), 0))
+	var confirmed := bool(ready.get(_local_index(), false))
+	for i in reason_buttons.size():
+		var reason_id := i if i < 2 else -1
+		var chosen: bool = reasons.get(_local_index(), -2) == reason_id
+		var option := reason_buttons[i]
+		option.text = ("✓ " if chosen else "") + Challenge.reason(own, reason_id)
+		option.disabled = confirmed
+		UI.apply_secondary_button(option, UI.GOLD if chosen else UI.TEAL_DARK)
+		if chosen:
+			var active := UI.button_style(Color("805626"), UI.GOLD, 10, 6)
+			option.add_theme_stylebox_override("normal", active)
+			option.add_theme_stylebox_override("disabled", active)
 	var inventory: Dictionary = GameManager.get_team_inventory()
-	for idx in range(plan_buttons.size()):
-		var selected := int(choices.get(_local_index(), -1)) == idx
-		UI.apply_secondary_button(plan_buttons[idx], UI.GOLD if selected else UI.TEAL)
-		plan_buttons[idx].disabled = bool(ready.get(_local_index(), false))
-		var requirement: Dictionary = GameManager.CONSTRUCTION_PROJECTS[idx]["requirements"]
+	for idx in plan_buttons.size():
+		var selected := own == idx
+		var button := plan_buttons[idx]
+		button.disabled = confirmed
+		var accent := UI.GOLD if selected else UI.BORDER_MUTED
+		var base := Color("365845") if selected else Color("1f443d")
+		var style := UI.panel(base, accent, 12, 2 if selected else 1, 2)
+		button.add_theme_stylebox_override("normal", style)
+		button.add_theme_stylebox_override("disabled", style)
+		button.add_theme_stylebox_override("focus", UI.focus_ring(UI.TEAL))
+		var project: Dictionary = GameManager.CONSTRUCTION_PROJECTS[idx]
 		var missing: Array[String] = []
-		for item in requirement:
-			var count := maxi(0, int(requirement[item]) - int(inventory.get(item, 0)))
-			if count > 0: missing.append("%s %d" % [GameManager.ITEM_DEFINITIONS[item]["name"], count])
-		plan_recipe_labels[idx].text = "건설 가능" if missing.is_empty() else "더 필요: " + " · ".join(missing)
-		plan_recipe_labels[idx].add_theme_color_override("font_color", UI.SUCCESS if missing.is_empty() else UI.TEXT_MUTED)
-	for idx in range(plan_player_labels.size()):
+		for item in project.requirements:
+			var count := maxi(0, int(project.requirements[item]) - int(inventory.get(item, 0)))
+			if count > 0: missing.append("%s %d" % [GameManager.ITEM_DEFINITIONS[item].name, count])
+		var needed := "건설 가능" if missing.is_empty() else "더 필요 · " + " / ".join(missing)
+		plan_recipe_labels[idx].text = needed
+		plan_recipe_labels[idx].add_theme_color_override("font_color", UI.SUCCESS if missing.is_empty() else Color("ffd199"))
+		button.tooltip_text = "%s · %s\n%s" % [project.name, project.terrain_label, needed]
+	for idx in plan_player_labels.size():
 		var selected := int(choices.get(idx, -1))
-		var project := str(GameManager.CONSTRUCTION_PROJECTS[selected]["name"]) if selected >= 0 and selected < GameManager.CONSTRUCTION_PROJECTS.size() else "고르는 중"
-		var status := "추천 완료 ✓" if bool(ready.get(idx, false)) else "고르는 중"
-		plan_player_labels[idx].text = "%s · %s" % [_player_name(idx), status]
-		if selected >= 0:
-			plan_player_labels[idx].text += "\n" + project
-	plan_ready_button.disabled = bool(ready.get(_local_index(), false)) or not choices.has(_local_index())
-	plan_ready_button.text = "친구 기다리는 중" if bool(ready.get(_local_index(), false)) else "추천 완료"
+		var project := str(GameManager.CONSTRUCTION_PROJECTS[selected].name) if selected >= 0 and selected < GameManager.CONSTRUCTION_PROJECTS.size() else "고르는 중"
+		var status := "✓ " if ready.get(idx, false) else ""
+		var player := _player_name(idx).left(7) + (" (나)" if idx == _local_index() else "")
+		var reason := Challenge.reason(selected, int(reasons.get(idx, -1)))
+		plan_player_labels[idx].text = "%s%s · %s\n%s" % [status, player, project, reason]
+		plan_player_labels[idx].add_theme_color_override("font_color", UI.TEAL if ready.get(idx,false) else UI.TEXT)
+	plan_ready_button.disabled = confirmed or not choices.has(_local_index())
+	plan_ready_button.text = "친구 기다리는 중" if confirmed else "추천 완료"
 
 func _recommend_project(index: int) -> void:
 	GameManager.select_team_project(_local_index(), index)
@@ -583,7 +704,7 @@ func _fill_redesign_options() -> void:
 	retire_option.set_item_metadata(0, -1)
 	support_option.add_item("지원 시설 없이 다시 설계")
 	support_option.set_item_metadata(0, -1)
-	var baseline := TrialRules.forecast(built)
+	var baseline := TrialRules.forecast(built, GameManager.trial_weather())
 	var needs_plant: bool = trial_state.get("renewable_plant_ids", baseline.renewable_plant_ids).is_empty()
 	var best := -1.0 if needs_plant else _supply_score(baseline)
 	var recommendation := 0
@@ -597,7 +718,7 @@ func _fill_redesign_options() -> void:
 				continue
 			var candidate := built.duplicate()
 			candidate.append(idx)
-			var score := _supply_score(TrialRules.forecast(candidate))
+			var score := _supply_score(TrialRules.forecast(candidate, GameManager.trial_weather()))
 			if score > best + TrialRules.EPSILON:
 				best = score
 				recommendation = picker.item_count - 1
