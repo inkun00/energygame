@@ -76,13 +76,15 @@ func _test_sort() -> bool:
 	game._next_item()
 	var nodes_before: int = game.world.get_child_count()
 	INPUT.set_touch(KEY_D, true)
-	for tick in range(15): game._process(1.0 / 60.0)
+	for tick in range(15):
+		game._process(1.0 / 60.0)
+		game.hero._process(1.0 / 60.0)
 	INPUT.release_all()
-	_check(is_equal_approx(game.icon_anchor.position.x - game.hero_x, 0.86) and game.icon_anchor.position.y < 1.3, "Parcel stays beside the right hand, not floating above the character")
+	_check(game.hero.rig.wrist_error < 0.045 and game.icon_anchor.position.x > game.hero_x + 0.15 and game.icon_anchor.position.y < 1.3, "Parcel stays beside the right hand, not floating above the character")
 	_check(game.world.get_child_count() == nodes_before, "Moving a parcel never allocates additional world objects")
 	await _capture("sort-linked-cargo")
 	game.hero_x = -game.DELIVERY_X
-	game._deliver(0)
+	game._deliver(int(game.current_source.kind))
 	_check(not game.hand_link.visible and not game.icon_anchor.visible and game.returning_to_center, "Delivery hides the parcel/handle throughout the natural return")
 	return true
 
@@ -181,6 +183,8 @@ func _test_heat() -> bool:
 	game._try_close()
 	_check(is_equal_approx(game.usage_before_close - game.usage_after_close, game.OPEN_WINDOW_USE), "The closing comparison uses the actual per-window reduction")
 	_check(game.preview_label.text.contains("→") and game.preview_label.text.contains("냉방"), "After closing, the power comparison explains that cooling continues")
+	_check(window["particles"][0].visible, "Incoming heat continues until the hand moves the sash")
+	game._animate_heat(0.4)
 	_check(str(window["status"].text) == "닫힘" and not window["particles"][0].visible and game.cool_air.size() == 4, "A closed window stops hot influx while blue cooling air remains")
 	await _capture("heat-closed-comparison")
 	return true

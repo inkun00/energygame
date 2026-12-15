@@ -45,7 +45,12 @@ var flight_rejected := false
 var carried_name: Label3D
 var hand_link: MeshInstance3D
 var carry_direction := 1.0
-var hand_side := 1.0
+var speed := 0.0
+var lift_age := 0.0
+var return_age := 0.0
+var lift: Node3D
+var cradle: Node3D
+var trees: Array[Node3D] = []
 var left_light: MeshInstance3D
 var right_light: MeshInstance3D
 var item_label: Label
@@ -80,17 +85,23 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_world()
 	motion.attach(self, world, _draw_parcel_motion)
+	if not motion.reduced: viewport.get_node("ArcadeHorizon").get_child(0).breeze = 9.0
 	_build_overlay()
 	set_process(true)
 
 func setup(player_data: Dictionary, game_seed: int) -> void:
 	motion.clear()
 	flying_source.hide()
+	cradle.hide()
 	rng_seed = game_seed
 	item_step = 0
 	hero_x = 0.0
 	carry_direction = 1.0
-	hand_side = 1.0
+	speed = 0.0
+	lift_age = 0.0
+	return_age = 0.0
+	left_light.material_override = idle_light_material
+	right_light.material_override = idle_light_material
 	visual_time = 0.0
 	cooldown = 0.0
 	waiting_for_release = false
@@ -99,6 +110,8 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	retrying_item = false
 	flash_remaining = 0.0
 	icon_anchor.visible = true
+	icon_anchor.scale = Vector3.ONE
+	hand_link.show()
 	_spawn_hero(player_data)
 	_next_item()
 	_update_carried_source()
@@ -148,7 +161,7 @@ func _build_world() -> void:
 	VISUAL_STYLE.add_key_light(world, Vector3(-48, -24, 0))
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	VISUAL_STYLE.frame_course(viewport, camera, 6.3, 13.5)
+	VISUAL_STYLE.frame_course(viewport, camera, 5.85, 13.5)
 	camera.position = Vector3(0, 5.0, 12.0)
 	camera.current = true
 	world.add_child(camera)
@@ -156,28 +169,44 @@ func _build_world() -> void:
 	left_material = _material(Color("70e8ac"), true)
 	right_material = _material(Color("e8b779"), true)
 	idle_light_material = _material(Color("718590"), false)
-	_box("SortingFloor", world, Vector3(0, -0.17, 0), Vector3(15.0, 0.35, 8.0), VISUAL_STYLE.FIELD)
+	_box("SortingFloor", world, Vector3(0, -0.17, 0), Vector3(29.0, 0.35, 10.0), VISUAL_STYLE.FIELD)
 	_build_learning_garden()
-	_box("Runway", world, Vector3(0, 0.02, 1.2), Vector3(9.0, 0.07, 2.0), VISUAL_STYLE.CREAM)
+	_box("Runway", world, Vector3(0, 0.02, 1.2), Vector3(12.4, 0.07, 2.0), VISUAL_STYLE.CREAM)
 	for mark in range(-3, 4):
 		_box("RunwayDash%d" % mark, world, Vector3(float(mark) * 1.1, 0.065, 1.2), Vector3(0.4, 0.03, 0.08), Color("f8f6d9"), true)
 	_make_bin(-4.65, Color("62a998"), 0)
 	_make_bin(4.65, Color("bc9675"), 1)
 	_box("CenterPickup", world, Vector3(0, 0.09, 0.0), Vector3(1.6, 0.13, 1.15), Color("edf6a8"), true)
+	for edge in [-1,1]:
+		_box("CourseTrim", world, Vector3(0,0.054,1.2+edge*0.95), Vector3(12.4,0.028,0.065), Color("bd986c"))
+		for i in 3:
+			var arrow := _box("LaneArrow",world,Vector3(edge*(2.4+i*0.48),0.070,1.99),Vector3(0.14,0.015,0.14),Color("fffcdb"),true)
+			arrow.rotation.y = PI/4.0
+		VISUAL_STYLE.shade(world, Vector3(edge*4.8,0.16,-0.53),Vector2(3.15,2.12))
+		for j in 4:
+			var hedge := GARDEN_BUSH.instantiate() as Node3D
+			hedge.position = Vector3(edge*(6.35 + 0.9*j),0.03,2.75+cos(2.4*j)*0.36)
+			hedge.scale = Vector3.ONE * (5.0 + j)
+			world.add_child(hedge)
+			VISUAL_STYLE.prepare_imported(hedge)
+			VISUAL_STYLE.shade(world,hedge.position,Vector2(1.9,1.3))
+			_sphere("Daisy",world,hedge.position+Vector3(-0.18,0.42,0.22),0.09,Color("fff5b3") if j%2 else Color("ffb176"))
+	cradle = Node3D.new()
+	world.add_child(cradle)
+	_box("ReceivingPan",cradle,Vector3.ZERO,Vector3(0.68,0.065,0.64),Color("386478"))
+	_box("SafetyStripe",cradle,Vector3(0,0.025,0.31),Vector3(0.66,0.04,0.03),Color("ffca59"),true)
+	cradle.hide()
 	icon_anchor = Node3D.new()
 	icon_anchor.name = "CarriedEnergySource"
 	world.add_child(icon_anchor)
-	var card := Sprite3D.new()
-	card.name = "KenneyCargoCard"
-	card.texture = CARGO_CARD
-	card.pixel_size = 0.016
-	card.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	card.shaded = false
-	icon_anchor.add_child(card)
+	lift = Node3D.new()
+	world.add_child(lift)
+	_box("LiftTable", lift, Vector3.ZERO, Vector3(0.71, 0.07, 0.52), Color("448980"))
+	_box("Scissor", lift, Vector3(0,-0.21,0), Vector3(0.12,0.38,0.12), Color("b1bac5"))
 	source_shape = Node3D.new()
 	source_shape.name = "SourceObject"
-	source_shape.position = Vector3(0, 0.12, 0.20)
-	source_shape.scale = Vector3.ONE * 0.52
+	source_shape.position = Vector3(0, 0.132, 0.015)
+	source_shape.scale = Vector3.ONE * 0.246
 	icon_anchor.add_child(source_shape)
 	flying_source = Node3D.new()
 	flying_source.name = "SourceInFlight"
@@ -185,9 +214,9 @@ func _build_world() -> void:
 	flying_source.hide()
 	carried_name = Label3D.new()
 	carried_name.name = "CarriedSourceName"
-	carried_name.position = Vector3(0, -0.31, 0.50)
+	carried_name.position = Vector3(0, 1.82, 0)
 	carried_name.font_size = 42
-	carried_name.pixel_size = 0.007
+	carried_name.pixel_size = 0.0056
 	carried_name.outline_size = 5
 	carried_name.modulate = Color("fff3ce")
 	carried_name.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -195,8 +224,22 @@ func _build_world() -> void:
 	carried_name.outline_modulate = Color("173744")
 	carried_name.outline_render_priority = 9
 	carried_name.render_priority = 10
-	icon_anchor.add_child(carried_name)
-	hand_link = _box("CarryingHandle", world, Vector3.ZERO, Vector3(0.42, 0.055, 0.06), Color("f5d590"))
+	world.add_child(carried_name)
+	hand_link = _tray(icon_anchor)
+	_tray(flying_source)
+
+func _tray(root: Node3D) -> MeshInstance3D:
+	var base := _box("Tray", root, Vector3(0,-0.07,0), Vector3(0.5,0.08,0.28), Color("9c5329"))
+	_box("Rim", root, Vector3(0,-0.025,0), Vector3(0.51,0.034,0.30), Color("ffc260"))
+	for side in [-1,1]:
+		_box("Grip", root, Vector3(side*0.23,0,0), Vector3(0.08,0.1,0.28), Color("ffc363"))
+	var seal := Sprite3D.new()
+	seal.name = "KenneyCargoCard"
+	seal.texture = CARGO_CARD
+	seal.position = Vector3(0,-0.057,0.153)
+	seal.scale = Vector3(0.003,0.0011,0.002)
+	root.add_child(seal)
+	return base
 
 func _build_learning_garden() -> void:
 	# Keep the trees and matte treatment consistent with the solar course.
@@ -208,6 +251,11 @@ func _build_learning_garden() -> void:
 		tree.position = Vector3(-6.4 + float(index) * 3.2, 0.01, -3.0)
 		tree.scale = Vector3.ONE * (0.60 if index % 2 == 0 else 0.46)
 		world.add_child(tree)
+		trees.append(tree)
+		VISUAL_STYLE.shade(world,tree.position + Vector3(0.26,0.008,0),Vector2(2.7,1.25))
+		for j in 5:
+			var blade := _box("Meadow", world, tree.position + Vector3(j * 0.29 - 0.6,0.08,0.5), Vector3(0.052,0.15,0.034), Color("9cca65"))
+			blade.rotation.z = sin(j * 4.5) * 0.48
 		VISUAL_STYLE.prepare_imported(tree)
 	for side in [-1.0, 1.0]:
 		var shrub := GARDEN_BUSH.instantiate() as Node3D
@@ -257,7 +305,11 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	var hero_data := player_data.duplicate(true)
 	hero_data["index"] = 0
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.SIDE)
-	hero.scale = Vector3.ONE * 2.3
+	hero.scale = Vector3.ONE * 2.48
+	hero.use_arcade_rig()
+	hero.rig.parcel = icon_anchor
+	hero.rig.support = lift
+	hero.rig.clearance = 0.145
 	hero.position = Vector3(0, 0.10, 1.45)
 	if hero.shadow_mesh:
 		hero.shadow_mesh.visible = true
@@ -298,14 +350,31 @@ func _next_item() -> void:
 	_update_carried_source()
 
 func _update_carried_source(delta: float = 0.0) -> void:
-	# Keep the parcel in front of the chest while changing hands.
-	hand_side = move_toward(hand_side, carry_direction, delta * 11.0)
-	var reach := 1.0 - hand_side * hand_side
-	# The same named parcel stays beside the hero's hand, not floating in a
-	# separate display lane. No extra texture or mesh is created during motion.
-	icon_anchor.position = Vector3(hero_x + hand_side * 0.86, 0.98 + sin(visual_time * 5.0) * 0.025, 1.80 + 0.40 * reach)
-	hand_link.position = Vector3(hero_x + hand_side * 0.47, 0.86, 1.86 + 0.22 * reach)
-	hand_link.visible = icon_anchor.visible
+	if not hero or not hero.rig: return
+	var dropping := smoothstep(3.23, DELIVERY_X, absf(hero_x))
+	var pickup := 1.0 - smoothstep(0.03, 0.26, lift_age)
+	var holding := not returning_to_center or flight_rejected
+	var approach := 1.0 - smoothstep(0.0,1.08,absf(hero_x))
+	var raised := 1.0 - smoothstep(0.45,2.1,absf(hero_x))
+	if not holding:
+		icon_anchor.visible = raised > 0.001
+		hand_link.visible = icon_anchor.visible
+		icon_anchor.rotation.y = carry_direction * 1.13
+		icon_anchor.position = Vector3(carry_direction * 0.40,0.18 + raised * 0.445,1.64)
+		icon_anchor.scale = Vector3.ONE * maxf(raised,0.01)
+	hero.rig.bend = maxf(pickup, dropping) if holding else maxf(approach,1.0 - smoothstep(0.0, 0.16, return_age))
+	hero.rig.grip = 1.0 if holding else smoothstep(0.26,1.0,approach)
+	hero.rig.lean = absf(speed) * 0.015
+	hero.rig.facing = carry_direction * 1.13
+	carried_name.visible = holding
+	carried_name.position = Vector3(hero_x, 2.05, 1.55)
+	var height := pickup if holding else raised
+	lift.visible = height > 0.01 and (not holding or absf(hero_x) < 0.35)
+	if lift.visible:
+		lift.position = Vector3(carry_direction * 0.40, 0.035 + 0.445 * height, 1.64)
+	if delta > 0.0:
+		for tree in trees:
+			tree.rotation.z = 0.0 if motion.reduced else sin(visual_time * 1.65 + tree.position.x) * 0.035
 
 func _build_source_shape(shape: String) -> void:
 	match shape:
@@ -361,8 +430,11 @@ func _process(delta: float) -> void:
 		flash.color = Color.TRANSPARENT
 	if not is_instance_valid(icon_anchor):
 		return
-	_update_carried_source()
-	if not running:
+	lift_age += delta
+	# Let the last handoff settle during the practice banner without
+	# accepting another choice or starting a new scoring action.
+	if not running and not returning_to_center:
+		_update_carried_source(delta)
 		return
 	var left_down := MINIGAME_INPUT.is_pressed(KEY_A) or MINIGAME_INPUT.is_pressed(KEY_LEFT)
 	var right_down := MINIGAME_INPUT.is_pressed(KEY_D) or MINIGAME_INPUT.is_pressed(KEY_RIGHT)
@@ -373,40 +445,48 @@ func _process(delta: float) -> void:
 		waiting_for_release = false
 	if returning_to_center:
 		hint_label.text = "중앙으로 돌아가요 · 다음 물건을 살펴요"
+		return_age += delta
 		var return_axis := -signf(hero_x)
-		carry_direction = return_axis
-		hero_x = move_toward(hero_x, 0.0, RUN_SPEED * delta)
-		if is_instance_valid(hero):
-			hero.position.x = hero_x
-			hero.call("_set_avatar_animation_state", not is_zero_approx(hero_x))
-			if hero.avatar_sprite:
-				hero.avatar_sprite.flip_h = return_axis < 0.0
+		if return_age > 0.065: carry_direction = return_axis
+		var old := hero_x
+		var back := minf(RUN_SPEED, minf(return_age * 53.0, sqrt(100.0 * absf(hero_x))))
+		hero_x = move_toward(hero_x, 0.0, back * delta)
+		hero.position.x = hero_x
+		hero.present_arcade_step(0.0 if absf(hero_x) < 0.14 else hero_x - old)
+		speed = return_axis * back
 		if is_zero_approx(hero_x):
 			returning_to_center = false
 			flying_source.hide()
+			cradle.hide()
 			icon_anchor.visible = true
+			icon_anchor.scale = Vector3.ONE
+			hand_link.show()
+			speed = 0.0
+			if not flight_rejected: lift_age = 0.0
 			item_label.text = "운반: %s" % current_source["name"]
 		_update_carried_source(delta)
 		_animate_delivery(delta)
 		return
 	if cooldown > 0.0:
 		cooldown -= delta
+		_update_carried_source(delta)
 		return
 	if waiting_for_release:
+		_update_carried_source(delta)
 		hint_label.text = "키를 떼고 다시 누르거나, 반대 방향을 눌러요"
 		return
 	hint_label.text = MINIGAME_INPUT.hint("energy_sort", "금방 다시 얻을 수 있나요? · A/← 왼쪽  D/→ 오른쪽")
-	hero_x = clampf(hero_x + axis * RUN_SPEED * delta, -DELIVERY_X, DELIVERY_X)
+	var limit := minf(RUN_SPEED, sqrt(126.0 * (DELIVERY_X - hero_x * axis)))
+	speed = move_toward(speed, axis * limit, delta * (82.0 if axis * speed <= 0.0 else 66.0))
+	var old_x := hero_x
+	hero_x = clampf(hero_x + speed * delta, -DELIVERY_X, DELIVERY_X)
 	if axis != 0.0:
 		carry_direction = signf(axis)
 		motion.trail(&"dispatch", Vector3(hero_x, 0.23, 1.72), 0.52, 0.31, carry_direction)
 	_update_carried_source(delta)
 	if is_instance_valid(hero):
 		hero.position.x = hero_x
-		if hero.is_moving != (axis != 0.0):
-			hero.call("_set_avatar_animation_state", axis != 0.0)
-		if axis != 0.0 and hero.avatar_sprite:
-			hero.avatar_sprite.flip_h = axis < 0.0
+		hero.present_arcade_step(hero_x - old_x)
 	if absf(hero_x) >= DELIVERY_X:
 		_deliver(0 if hero_x < 0.0 else 1)
 
@@ -414,22 +494,32 @@ func _deliver(bin_kind: int) -> void:
 	var correct := bin_kind == int(current_source["kind"])
 	var parcel_kind := &"renew" if bin_kind == 0 else &"finite"
 	var bin_x := -4.65 if bin_kind == 0 else 4.65
-	flight_destination = Vector3(bin_x, 1.57, -0.54)
-	flight_origin = world.to_local(source_shape.global_position)
-	motion.mark(parcel_kind if correct else &"return", flight_origin, flight_destination, 2.0 * (DROP_SECONDS if correct else BOUNCE_SECONDS))
-	if not motion.reduced:
+	flight_destination = Vector3(bin_x, 1.60, -0.54)
+	flight_origin = icon_anchor.position
+	flight_rejected = not correct
+	flight_age = 0.0
+	return_age = 0.0
+	hero.rig.mood = 1.0 if correct else -1.0
+	if correct:
 		for old_shape in flying_source.get_children():
-			flying_source.remove_child(old_shape)
-			old_shape.queue_free()
-		# Pass the mesh in the runner's hand to the bin. The next item already
-		# requires its own shape; only mistakes rebuild the retained item.
-		flying_source.global_transform = source_shape.global_transform
-		for part in source_shape.get_children():
-			part.reparent(flying_source, false)
-		if not correct: _build_source_shape(str(current_source["shape"]))
-		flight_rejected = not correct
-		flight_age = 0.0
+			if old_shape.name == "SourceObject":
+				flying_source.remove_child(old_shape)
+				old_shape.queue_free()
+		flying_source.transform = icon_anchor.transform
+		source_shape.reparent(flying_source, false)
+		source_shape = Node3D.new()
+		source_shape.name = "SourceObject"
+		source_shape.transform = flying_source.get_node("SourceObject").transform
+		icon_anchor.add_child(source_shape)
 		flying_source.show()
+		cradle.scale = Vector3.ONE
+		cradle.position = flight_origin - Vector3.UP * 0.142
+		cradle.show()
+	else:
+		flying_source.hide()
+		cradle.hide()
+		flight_destination = flight_origin
+	motion.mark(parcel_kind if correct else &"return", flight_origin, flight_destination, 2.0 * (DROP_SECONDS if correct else BOUNCE_SECONDS))
 	motion.last_trail = Vector3.INF
 	var message := "%s → %s · %s" % [current_source["name"], "다시 얻는 곳" if bin_kind == 0 else "꺼내 쓰는 곳", current_source["reason"]]
 	# Keep a wrong item for another try; copying its answer earns no new prize.
@@ -440,8 +530,10 @@ func _deliver(bin_kind: int) -> void:
 	flash.color = Color(Color("62ed9b") if correct else Color("f07163"), VISUAL_STYLE.SUCCESS_FLASH_ALPHA if correct else VISUAL_STYLE.WARNING_FLASH_ALPHA)
 	flash_remaining = 0.22
 	returning_to_center = true
-	icon_anchor.visible = false
-	hand_link.visible = false
+	icon_anchor.visible = not correct
+	hand_link.visible = not correct
+	carried_name.visible = not correct
+	hero.rig.grip = 0.0 if correct else 1.0
 	if correct:
 		item_step += 1
 		retrying_item = false
@@ -456,16 +548,18 @@ func _deliver(bin_kind: int) -> void:
 func _animate_delivery(delta: float) -> void:
 	if not flying_source.visible: return
 	flight_age += delta
-	var progress := minf(1.0, flight_age / (BOUNCE_SECONDS if flight_rejected else DROP_SECONDS))
-	if flight_rejected and flight_age > BOUNCE_SECONDS:
-		progress = 1.0 - smoothstep(BOUNCE_SECONDS, DELIVERY_X / RUN_SPEED, flight_age)
-		var hand := world.to_local(source_shape.global_position)
-		flying_source.position = hand.lerp(flight_destination, progress)
-	else:
-		flying_source.position = flight_origin.lerp(flight_destination, progress)
-	flying_source.position.y += sin(progress * PI) * 0.63
-	flying_source.rotation.z = sin(progress * PI) * signf(flight_destination.x) * 0.20
-	if flight_age >= (DELIVERY_X / RUN_SPEED if flight_rejected else DROP_SECONDS): flying_source.hide()
+	var t := clampf(flight_age / DROP_SECONDS, 0, 1)
+	var progress := smoothstep(0.0, 0.80, t)
+	flying_source.position = flight_origin.lerp(flight_destination, progress)
+	flying_source.position.y += sin(progress * PI) * 0.75
+	var sink := smoothstep(0.74,1.0,t)
+	flying_source.position.y -= 0.67 * sink
+	flying_source.scale = Vector3.ONE * (1.0 - 0.98 * sink)
+	cradle.scale = flying_source.scale
+	cradle.position = flying_source.position - Vector3.UP * 0.142
+	if t >= 1.0:
+		flying_source.hide()
+		cradle.hide()
 
 func _draw_parcel_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vector2, t: float, alpha: float, amount: float) -> void:
 	if kind == &"dispatch":
@@ -476,7 +570,7 @@ func _draw_parcel_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vect
 	if kind == &"return": hue = Color("ff9979")
 	hue.a = alpha
 	if t < 0.5 and not ink.reduced:
-		var tip := ink.project(flying_source.global_position)
+		var tip := ink.project(icon_anchor.global_position if kind == &"return" else flying_source.global_position)
 		var start := tip + (a - tip).normalized() * 15
 		ink.stroke([start, tip.lerp(start, 0.40)], Color(hue, alpha * 0.72), 2)
 		return
@@ -496,7 +590,7 @@ func _draw_parcel_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vect
 			var strip := b + Vector2(0, 7 - i * 4 - (1 - settle) * i * 3)
 			ink.stroke([strip - Vector2(9-i, 0), strip + Vector2(9-i, 0)], hue, 2.4)
 	else:
-		var side := signf(a.x - b.x)
+		var side := -signf(b.x)
 		var center := b + Vector2.UP * 11
 		ink.stroke([center + Vector2(side * 7, -5), center, center + Vector2(side * 7, 5)], hue)
 

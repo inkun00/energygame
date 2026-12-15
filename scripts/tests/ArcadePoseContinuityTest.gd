@@ -57,8 +57,8 @@ func _run() -> void:
 				step(game, KEY_A, 1)
 				check(absf(game.icon_anchor.position.x - game.hero_x - old_offset) < 0.3, "parcel stays close on reversal")
 				step(game, KEY_A, 14)
-				check(is_equal_approx(game.icon_anchor.position.x-game.hero_x,-0.86), "parcel arrives in left hand")
-				step(game, KEY_A, 75)
+				check(game.hero.rig.wrist_error < 0.045 and game.icon_anchor.position.x < game.hero_x - 0.15, "both hands retain the parcel facing left")
+				step(game, KEY_A, 82)
 				check(game.icon_anchor.visible and game.icon_anchor.position.x > game.hero_x, "carry on the return-facing side")
 			_:
 				var key := KEY_A if id in ["standby_hunt","battery_relay"] else KEY_D
@@ -70,7 +70,7 @@ func _run() -> void:
 				step(game, KEY_D if key == KEY_A else KEY_A, 1)
 				check(not is_equal_approx(edge, hero.position.x), id + " moves away immediately")
 				if id == "battery_relay":
-					check(is_equal_approx(game.cargo_orb.position.x, game.hero_x), "charge follows current step")
+					check(game.cargo_orb.position.distance_to(hero.position) < 1.22 and hero.rig.wrist_error < 0.045, "charge follows both hands on the current step")
 				if id == "hydro_gate":
 					step(game, KEY_W, 1)
 					var last := 0.0

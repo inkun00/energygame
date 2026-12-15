@@ -66,6 +66,12 @@ func _run() -> void:
 		await _capture("tv")
 		INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [KEY_SPACE])
 		INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [])
+		_check("대기 중 · 1 W" in game.device_records[1].label.text and "1.27 W" in source.text, "손이 닿기 전에는 전력과 출처 유지")
+		for tick in range(36):
+			INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [])
+			if game.device_records[1].resolved:
+				break
+		_check(game.device_records[1].resolved and game.hero.rig.reach_weight > 0.99, "손을 뻗어 플러그에 닿은 순간 차단")
 		_check("0 W" in game.device_records[1].label.text and "1 W" in game.saved_label.text, "전원 차단과 줄어든 전력")
 		_check("1.27 W" not in source.text, "차단 후 이전 출처 지우기")
 		await _capture("cut")

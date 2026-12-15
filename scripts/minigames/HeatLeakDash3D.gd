@@ -23,6 +23,9 @@ const OPEN_PER_WAVE := 3
 const BASE_COOLING_USE := 0.10
 const OPEN_WINDOW_USE := 0.42
 
+var closing := {}
+var latch_age := 0.0
+var pace := 0.0
 var viewport: SubViewport
 var world: Node3D
 var hero: Node3D
@@ -73,6 +76,9 @@ func _ready() -> void:
 
 func setup(player_data: Dictionary, round_seed: int) -> void:
 	motion.clear()
+	closing = {}
+	pace = 0.0
+	if not motion.reduced: viewport.get_node("ArcadeHorizon").get_child(0).breeze = 14.0
 	game_seed = round_seed
 	hero_x = 0.0
 	elapsed = 0.0
@@ -163,6 +169,9 @@ func _build_world() -> void:
 	_box(world, Vector3(0.0, 3.43, -1.42), Vector3(16.0, 0.85, 0.18), VISUAL_STYLE.WALL)
 	_box(world, Vector3(0.0, 0.43, -1.42), Vector3(16.0, 0.86, 0.18), VISUAL_STYLE.WALL)
 	_build_air_materials()
+	_box(world,Vector3(0,0.21,-1.27),Vector3(16.0,0.4,0.16),Color("558d94"))
+	for j in 7:
+		_box(world,Vector3(-7.2+j*2.4,1.78,-1.45),Vector3(1.34,2.52,0.14),Color("efdcae"))
 	for index in range(16):
 		var floor_tile := FLOOR_MODEL.instantiate() as Node3D
 		floor_tile.position = Vector3(-7.5 + float(index), -0.02, 0.25)
@@ -221,7 +230,22 @@ func _build_window(index: int) -> void:
 	prompt.pixel_size = 0.008
 	prompt.outline_size = 5
 	prompt.visible = false
-	windows.append({"x": x, "model": model, "pane": window_pane, "hinge": hinge, "closed_bounds": closed_bounds, "status": status, "particles": particles, "reach_marker": reach_marker, "prompt": prompt, "open": false, "closed": true, "since": 0.0, "open_amount": 0.0})
+	# The low push bar opens the hinged sash through two pivoting links.
+	var handle := _box(world,Vector3(x,0.88,0.88),Vector3(1.83,0.075,0.078),Color("cc8137"))
+	var links := []
+	var folds := []
+	_box(world,Vector3(x,2.63,-1.02),Vector3(2.08,0.055,0.078),Color("875433"))
+	for side in [-1,1]:
+		var post := _box(world,Vector3(x+side*0.88,0.82,-0.06),Vector3(0.045,0.048,1.98),Color("847354"))
+		links.append(post)
+		for j in 4:
+			var fold := Node3D.new()
+			world.add_child(fold)
+			fold.position = Vector3(x+side*(0.63+j*0.087),2.59,-0.97+(0.044 if j%2 else 0.0))
+			var fabric := _box(fold,Vector3(0,-0.88,0),Vector3(0.106,1.76,0.048),Color("58afb7") if j%2 else Color("83d1cb"))
+			_box(fabric,Vector3(0,-0.78,0),Vector3(0.11,0.072,0.054),Color("f7e8b7"))
+			folds.append(fold)
+	windows.append({"handle": handle, "links": links, "folds": folds, "x": x, "model": model, "pane": window_pane, "hinge": hinge, "closed_bounds": closed_bounds, "status": status, "particles": particles, "reach_marker": reach_marker, "prompt": prompt, "open": false, "closed": true, "since": 0.0, "open_amount": 0.0})
 
 func _spawn_hero(player_data: Dictionary) -> void:
 	if is_instance_valid(hero):
@@ -233,6 +257,7 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.SIDE)
 	hero.position = Vector3(0.0, 0.07, 1.25)
 	hero.scale = Vector3.ONE * 2.45
+	hero.use_arcade_rig()
 	if hero.shadow_mesh:
 		hero.shadow_mesh.visible = true
 	VISUAL_STYLE.update_contact_shadow(hero, 0.07, 0.0)
@@ -287,7 +312,11 @@ func _process(delta: float) -> void:
 	cooling_used += (BASE_COOLING_USE + OPEN_WINDOW_USE * float(active_count)) * delta
 	room_temperature = clampf(room_temperature + (-0.15 + 0.22 * float(active_count)) * delta, 22.0, 30.0)
 	var axis := float(int(MINIGAME_INPUT.is_pressed(KEY_D) or MINIGAME_INPUT.is_pressed(KEY_RIGHT)) - int(MINIGAME_INPUT.is_pressed(KEY_A) or MINIGAME_INPUT.is_pressed(KEY_LEFT)))
-	hero_x = clampf(hero_x + axis * RUN_SPEED * delta, -7.0, 7.0)
+	if not closing.is_empty() and latch_age < 0.32: axis = 0.0
+	pace = move_toward(pace,axis*RUN_SPEED,delta*80.0)
+	hero_x = clampf(hero_x + pace * delta, -7.0, 7.0)
+	if is_equal_approx(hero.position.x,hero_x): pace = 0.0
+	hero.rig.lean = absf(pace)*0.016
 	if axis != 0.0: motion.trail(&"step", Vector3(hero_x, 0.12, 1.3), 0.58, 0.26)
 	if is_instance_valid(hero):
 		hero.present_arcade_step(hero_x - hero.position.x)
@@ -337,11 +366,16 @@ func _try_close() -> void:
 		_notice(MINIGAME_INPUT.hint("heat_leak", "열린 창문 가까이 이동해 Space를 누르세요."))
 		return
 	if not bool(closest["open"]):
-		var handle := Vector3(float(closest["x"]) + 0.65, 1.63, -0.95)
+		var handle: Vector3 = closest.handle.position
+		hero.rig.mood = -1.0
 		motion.mark(&"knock", handle, handle, 0.48)
 		arcade_event.emit(15, false, "이미 닫힌 창문이에요. 열린 창문을 찾으세요!", false)
 		_notice("이미 닫힌 창문이에요. 열린 창문을 찾으세요!")
 		return
+	closing = closest
+	latch_age = 0.0
+	pace = 0.0
+	hero.rig.mood = 1.0
 	var open_for := maxf(0.0, elapsed - float(closest["since"]))
 	var points := score_for_close(open_for)
 	usage_before_close = BASE_COOLING_USE + OPEN_WINDOW_USE * float(_open_window_count())
@@ -406,7 +440,7 @@ func _open_window_count() -> int:
 	return count
 
 func _update_window_visual(window: Dictionary) -> void:
-	var is_open := bool(window["open"])
+	var is_open := bool(window["open"]) or float(window.open_amount)>0.001
 	(window["status"] as Node3D).visible = true
 	(window["status"] as Label3D).text = "열림 · 유입" if is_open else "닫힘"
 	(window["status"] as Label3D).modulate = Color("ffb16f") if is_open else Color("b6e8db")
@@ -419,13 +453,45 @@ func _animate_heat(delta: float) -> void:
 	for index in range(cool_air.size()):
 		var phase := fposmod(elapsed * 0.9 + float(index) * 0.25, 1.0)
 		cool_air[index].position = Vector3(-7.45 + phase * 0.55, 2.31 - phase * 0.55, -0.55 + phase * 1.4)
+	if not closing.is_empty():
+		latch_age += delta
+		var side := 1.0 if hero_x <= float(closing.x) else -1.0
+		hero.rig.facing = 2.84 * side
+		hero.rig.reach_weight = smoothstep(0.0,0.13,latch_age) * (1.0-smoothstep(0.31,0.45,latch_age))
+		hero.rig.bend = 0.22 * hero.rig.reach_weight
+		if latch_age >= 0.45:
+			closing = {}
+			hero.rig.facing = INF
 	for window in windows:
 		var target := 1.0 if bool(window["open"]) else 0.0
-		window["open_amount"] = move_toward(float(window["open_amount"]), target, delta * 2.7)
+		var closing_here: bool = window == closing and not window.open
+		if closing_here:
+			window.open_amount = minf(window.open_amount,1.0-smoothstep(0.13,0.34,latch_age))
+		else:
+			window["open_amount"] = move_toward(float(window["open_amount"]), target, delta * 2.7)
 		var amount := smoothstep(0.0, 1.0, float(window["open_amount"]))
 		(window["hinge"] as Node3D).rotation.y = deg_to_rad(-68.0) * amount
+		var handle: Node3D = window.handle
+		handle.position.y = 0.875 + amount * 0.075
+		handle.position.z = 0.865 + amount * 0.093
+		for link: Node3D in window.links:
+			link.position.z = (handle.position.z - 1.04) * 0.5
+			link.position.y = handle.position.y
+			link.scale.z = (handle.position.z+1.04)/1.98
+		if closing_here:
+			var side := 1.0 if hero_x <= float(window.x) else -1.0
+			hero.rig.reach = Vector3(hero_x + side*hero.rig.half_width,handle.position.y,handle.position.z)
+		for fold: Node3D in window.folds:
+			var billow := amount * (0.19 + 0.105*sin(elapsed*6.1 + fold.position.x*2.0))
+			fold.rotation.x = 0.0 if motion.reduced else -billow
+			fold.rotation.z = 0.0 if motion.reduced else billow * 0.15
 		if not bool(window["open"]):
-			continue
+			if amount <= 0.001:
+				if window.particles[0].visible:
+					_update_window_visual(window)
+					_update_overlay()
+				continue
+			window.status.text = "닫는 중"
 		var particles: Array = window["particles"]
 		for index in range(particles.size()):
 			var particle := particles[index] as Node3D
@@ -433,7 +499,7 @@ func _animate_heat(delta: float) -> void:
 			particle.position.x = float(window["x"]) + sin(float(index) * 1.7) * 0.32
 			particle.position.y = 1.43 + float(index) * 0.10 + sin(phase * PI) * 0.13
 			particle.position.z = -1.15 + phase * 2.3
-			particle.scale = Vector3(0.8 + sin(phase * PI) * 0.35, 0.7 + phase * 0.5, 1.0)
+			particle.scale = Vector3(0.8 + sin(phase * PI) * 0.35, 0.7 + phase * 0.5, 1.0)*maxf(0.001,amount)
 
 func _build_air_materials() -> void:
 	# A tiny shared engine gradient replaces solid blocks with soft air streaks.
@@ -475,9 +541,13 @@ func _notice(message: String) -> void:
 
 func _update_overlay() -> void:
 	temperature_label.text = "실내 %.1f°C  ·  밖 34°C" % room_temperature
-	leak_label.text = "열린 창문 %d개" % _open_window_count()
-	heater_label.text = "전기 사용 %.1f/초" % (BASE_COOLING_USE + OPEN_WINDOW_USE * float(_open_window_count()))
-	cooling_use_bar.value = BASE_COOLING_USE + OPEN_WINDOW_USE * float(_open_window_count())
+	var open_area := 0.0
+	for window in windows:
+		open_area += smoothstep(0,1,window.open_amount)
+	leak_label.text = "열린 창문 %d개" % ceili(open_area)
+	var power := BASE_COOLING_USE + OPEN_WINDOW_USE * open_area
+	heater_label.text = "전기 사용 %.1f/초" % power
+	cooling_use_bar.value = power
 	var to_wave := wave_time(game_seed, next_wave) - elapsed if next_wave < WAVE_COUNT else -1.0
 	var upcoming_windows: Array[int] = []
 	if to_wave >= 0.0 and to_wave <= 2.5 and next_wave < WAVE_COUNT:
@@ -488,9 +558,9 @@ func _update_overlay() -> void:
 		preview_label.text = "닫기 전 %.1f → 닫은 뒤 %.1f/초 · 냉방은 계속!" % [usage_before_close, usage_after_close]
 	else:
 		preview_label.text = "창문을 닫으면 더운 공기 ↓ · 냉방 전기 ↓" if _open_window_count() > 0 else "더운 공기 차단! 적은 전기로 시원하게 유지해요"
-	var active_cells := clampi(1 + _open_window_count(), 1, ac_power_cells.size())
+	var active_cells := clampi(1 + ceili(open_area), 1, ac_power_cells.size())
 	for index in range(ac_power_cells.size()):
-		ac_power_cells[index].material_override = (power_active_material if _open_window_count() > 0 else power_efficient_material) if index < active_cells else power_idle_material
+		ac_power_cells[index].material_override = (power_active_material if open_area > 0.001 else power_efficient_material) if index < active_cells else power_idle_material
 	var has_reachable_window := false
 	for window in windows:
 		var reachable := bool(window["open"]) and absf(hero_x - float(window["x"])) <= CLOSE_REACH

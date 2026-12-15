@@ -40,19 +40,25 @@ const ROAD_SURFACE_Y := 0.02
 const BUS_LANE_Z := 1.1
 const DOOR_TRAVEL := 0.32
 const PAVEMENT_Y := 0.255
-const BOARDING_SECONDS := 0.75
+const PUPIL_CLEARANCE := 0.352
 # At the pupils' 0.42 scene scale these are the distances their feet cover
 # per second at the imported walk and sprint clips' native playback speed.
 const WALK_SPEED := 2.72 * 0.42 * 0.82 / 0.8
 const SPRINT_SPEED := 2.72 * 0.42 / 0.6
 const DROPOFF_SECONDS := 0.65
-const DROPOFF_BATCH_GAP := 0.225
+const EXIT_INTERVAL := 0.070
+const BOARD_INTERVAL := 0.152
 const MAX_VISIBLE_DROPOFF := 9
 
 var viewport: SubViewport
 var world: Node3D
 var camera: Camera3D
 var bus: Node3D
+var chassis: Node3D
+var spring_velocity := 0.0
+var pitch := 0.0
+var leaving := false
+var steering_delay := 0.0
 var bus_door_left: Node3D
 var bus_door_right: Node3D
 var door_closed_left_x: float
@@ -106,6 +112,11 @@ func _ready() -> void:
 func setup(_player_data: Dictionary, game_seed: int) -> void:
 	motion.clear()
 	brake_motion_active = false
+	pitch = 0.0
+	spring_velocity = 0.0
+	leaving = false
+	steering_delay = 0.0
+	if not motion.reduced: viewport.get_node("ArcadeHorizon").get_child(0).breeze = 6.0
 	rng.seed = game_seed
 	bus_x = 0.0
 	furthest_x = 0.0
@@ -167,7 +178,7 @@ func get_finish_animation_seconds() -> float:
 	for entry in dropped_students:
 		remaining = maxf(remaining, float(entry["delay"]) + DROPOFF_SECONDS - float(entry["age"]))
 	for entry in boarding_students:
-		remaining = maxf(remaining, float(entry["delay"]) + BOARDING_SECONDS - float(entry["age"]))
+		remaining = maxf(remaining, maxf(float(entry.delay)-float(entry.age),0.0) + (1.0-float(entry.progress))*float(entry.duration))
 	return maxf(0.0, remaining)
 
 func begin_finish_animation() -> bool:
@@ -233,6 +244,8 @@ func _build_world() -> void:
 	var model := BUS_MODEL.instantiate() as Node3D
 	bus.add_child(model)
 	VISUAL_STYLE.prepare_imported(model)
+	chassis = model.find_child("BusBody",true,false)
+	VISUAL_STYLE.shade(bus,Vector3(0,0.061,0),Vector2(5.12,1.86))
 	bus_door_left = model.find_child("DoorRear", true, false) as Node3D
 	bus_door_right = model.find_child("DoorFront", true, false) as Node3D
 	door_closed_left_x = bus_door_left.position.x
@@ -309,8 +322,8 @@ func _is_at_service_point() -> bool:
 	return false
 
 func _animate_bus_door(delta: float) -> void:
-	var should_open := not boarding_students.is_empty() or not dropped_students.is_empty() or (absf(bus_speed) <= STOP_SPEED_LIMIT and _is_at_service_point())
-	bus_door_open = move_toward(bus_door_open, 1.0 if should_open else 0.0, delta * 2.5)
+	var should_open := not boarding_students.is_empty() or not dropped_students.is_empty() or (not leaving and absf(bus_speed) <= STOP_SPEED_LIMIT and _is_at_service_point())
+	bus_door_open = move_toward(bus_door_open, 1.0 if should_open else 0.0, delta * (4.8 if should_open else 5.8))
 	_set_bus_door_position()
 
 func _ensure_segments() -> void:
@@ -339,6 +352,7 @@ func _build_segment(index: int) -> Dictionary:
 		var x := start_x + 5.0*i + 1.0
 		var tree := VISUAL_STYLE.place_prop(group,VERGE_TREES[absi(i)%2],Vector3(x,-0.27,4.4),Vector3.ONE*(0.73+0.09*(i%3)))
 		tree.rotation_degrees.y = float(i*53)
+		VISUAL_STYLE.shade(tree,Vector3(0.3,0.025,0.0),Vector2(2.8,1.55))
 		_box(group,Vector3(x+1.3,-0.23,3.5),Vector3(0.7,0.03,0.11),Color("aacb77"))
 		_box(group,Vector3(x+1.8,-0.23,3.9),Vector3(0.42,0.03,0.11),Color("aacb77"))
 	_box(group, Vector3(start_x + SEGMENT_LENGTH * 0.5, -0.22, -1.1), Vector3(SEGMENT_LENGTH, 0.34, 6.0), VISUAL_STYLE.FIELD)
@@ -363,7 +377,9 @@ func _build_segment(index: int) -> Dictionary:
 		group.add_child(stop_root)
 		var shelter_x := stop_x + WAITING_OFFSET_X + 0.7
 		_box(stop_root, Vector3(shelter_x, 0.13, -1.0), Vector3(3.2, 0.25, 1.7), Color("e2e3b0"))
-		VISUAL_STYLE.place_prop(stop_root, BUS_SHELTER, Vector3(shelter_x, 0.25, -1.60), Vector3(3.18, 2.13, 1.26))
+		var shelter := VISUAL_STYLE.place_prop(stop_root,BUS_SHELTER,Vector3(shelter_x+1.7,0.0,3.5),Vector3(2.58,1.92,0.90))
+		shelter.rotation.y = PI
+		VISUAL_STYLE.shade(stop_root,Vector3(shelter_x+1.7,0.015,3.5),Vector2(3.05,1.72))
 		var stop_marker := _box(group, Vector3(stop_x, 0.055, 1.1), Vector3(PICKUP_REACH * 2.0, 0.07, 2.45), Color("e5d98c"), true)
 		_build_parking_outline(group, stop_x, PICKUP_REACH)
 		var student_nodes: Array[Node3D] = []
@@ -454,7 +470,14 @@ func _process(delta: float) -> void:
 		return
 	elapsed += delta
 	notice_remaining = maxf(0.0, notice_remaining - delta)
+	var previous_speed := bus_speed
+	leaving = (MINIGAME_INPUT.is_pressed(KEY_D) or MINIGAME_INPUT.is_pressed(KEY_RIGHT) or MINIGAME_INPUT.is_pressed(KEY_A) or MINIGAME_INPUT.is_pressed(KEY_LEFT)) and not (MINIGAME_INPUT.is_pressed(KEY_S) or MINIGAME_INPUT.is_pressed(KEY_DOWN))
 	_step_vehicle(delta, MINIGAME_INPUT.is_pressed(KEY_D) or MINIGAME_INPUT.is_pressed(KEY_RIGHT), MINIGAME_INPUT.is_pressed(KEY_S) or MINIGAME_INPUT.is_pressed(KEY_DOWN), MINIGAME_INPUT.is_pressed(KEY_A) or MINIGAME_INPUT.is_pressed(KEY_LEFT))
+	var acceleration := clampf((bus_speed-previous_speed)/maxf(delta,0.001),-BRAKE,BRAKE)
+	var target := 0.0 if motion.reduced else acceleration*0.00175
+	spring_velocity += ((target-pitch)*176.0 - 16.0*spring_velocity)*delta
+	pitch += spring_velocity*delta
+	steering_delay = lerpf(steering_delay,bus_speed*0.044,1.0-exp(-delta*4.3))
 	_ensure_segments()
 	_animate_students(delta)
 	_animate_bus_door(delta)
@@ -473,6 +496,9 @@ func _step_vehicle(delta: float, accelerate: bool, brake: bool, reverse: bool) -
 	brake_motion_active = brake
 	# Keep the doorway beside students until everybody has cleared it.
 	if not boarding_students.is_empty() or not dropped_students.is_empty():
+		bus_speed = 0.0
+		return
+	if (accelerate or reverse) and not brake and bus_door_open > 0 and absf(bus_speed) <= STOP_SPEED_LIMIT:
 		bus_speed = 0.0
 		return
 	if brake:
@@ -499,6 +525,20 @@ func _activate_stop(stop: Dictionary) -> void:
 		return
 	stop["active"] = true
 	var stop_x := float(stop["x"])
+	# Keep the seeded arrival simulation separate from the approach lane.
+	# Sorted starting slots and ordered arrival times prevent overtaking.
+	var runners := []
+	for state in stop.states:
+		if not state.late: continue
+		var origin: float = stop_x + WAITING_OFFSET_X + 3.4 + (int(state.late_order)%6)*0.85
+		state.finish_x = state.base_x
+		state.eta = maxf(0.0,origin-state.finish_x)/state.run_speed
+		runners.append(state)
+	runners.sort_custom(func(a,b): return a.eta < b.eta)
+	for i in runners.size():
+		runners[i].base_x = stop_x + 0.80 + i*0.52
+		runners[i].base_z = -1.35
+		runners[i].lane_start = runners[i].base_x + 2.10*runners[i].eta
 	for state in (stop["states"] as Array):
 		var student_scene: PackedScene = STUDENT_A if int(state["variant"]) == 0 else STUDENT_B
 		var student := student_scene.instantiate() as Node3D
@@ -506,8 +546,8 @@ func _activate_stop(stop: Dictionary) -> void:
 		var start_x := stop_x + WAITING_OFFSET_X + 3.4 + float(int(state["late_order"]) % 6) * 0.85 if bool(state["late"]) else float(state["base_x"])
 		state["approach_x"] = start_x
 		state["approach_start_x"] = start_x
-		state["approach_z"] = -0.22 - float(posmod(int(state["late_order"]), 3)) * 0.56
-		student.position = Vector3(start_x, 0.255, float(state["approach_z"] if bool(state["late"]) else state["base_z"]))
+		state["approach_z"] = float(state.base_z)
+		student.position = Vector3(state.lane_start if state.late else start_x,0.255,state.base_z)
 		student.scale = Vector3.ONE * 0.42
 		var waiting_yaw := atan2(stop_x + door_threshold.x - float(state["base_x"]), BUS_LANE_Z + door_threshold.z - float(state["base_z"]))
 		state["waiting_yaw"] = waiting_yaw
@@ -556,16 +596,14 @@ func _animate_students(delta: float) -> void:
 					if bool(state["approaching"]):
 						# The original x-speed and arrival threshold remain authoritative;
 						# lane weaving and gait offsets affect only the visible model.
-						state["approach_x"] = move_toward(float(state["approach_x"]), float(state["base_x"]), float(state["run_speed"]) * delta)
+						state.approach_x = move_toward(float(state.approach_x),float(state.finish_x),float(state.run_speed)*delta)
 						var previous := student.position
-						var remaining := absf(float(state["approach_x"]) - float(state["base_x"]))
-						var span := maxf(0.01, absf(float(state["approach_start_x"]) - float(state["base_x"])))
+						var remaining := absf(float(state.approach_x)-float(state.finish_x))
+						var span := maxf(0.01,absf(float(state.approach_start_x)-float(state.finish_x)))
 						var arrival := 1.0 - remaining / span
-						student.position.x = float(state["approach_x"])
-						student.position.z = lerpf(float(state["approach_z"]), float(state["base_z"]), smoothstep(0.48, 1.0, arrival))
-						student.position.z += sin(elapsed * 2.1 + float(state["phase"])) * 0.06 * (1.0 - arrival)
-						_face_student(student, student.position - previous)
-						_play_student_animation(animator, "sprint", float(state["phase"]), float(state["run_speed"]) / SPRINT_SPEED)
+						student.position.x = lerpf(state.lane_start,state.base_x,arrival)
+						_face_student(student,student.position-previous)
+						_play_gait(state,absf(student.position.x-previous.x)/maxf(0.0001,delta))
 						if remaining < 0.05:
 							state["arrived"] = true
 							running_count -= 1
@@ -603,15 +641,25 @@ func _attempt_pickup() -> void:
 		_notice("버스가 가득 찼어요! 앞으로 가면 학교에 도착해요.")
 		return
 	var boarding := 0
-	for state in (closest["states"] as Array):
+	var line: Array = closest.states.duplicate()
+	var door := _door_position()
+	line.sort_custom(func(a,b): return a.node.position.distance_squared_to(door)<b.node.position.distance_squared_to(door))
+	var next_entry := 0.575
+	for entry in boarding_students:
+		next_entry = maxf(next_entry,entry.delay + entry.duration - entry.age + BOARD_INTERVAL)
+	for state in line:
 		if bool(state["arrived"]) and not bool(state["boarded"]) and passengers + boarding < BUS_CAPACITY:
 			state["boarded"] = true
 			var student := state["node"] as Node3D
-			boarding_students.append({"node": student, "animator": state["animator"], "phase": state["phase"], "age": 0.0, "delay": float(boarding) * 0.025, "start": student.position, "target": _door_position()})
+			var distance := student.position.distance_to(door)
+			var arrival := next_entry + boarding * BOARD_INTERVAL
+			var duration := minf(arrival,clampf(distance / 2.75 + 0.18,0.42,1.58))
+			boarding_students.append({"node":student,"animator":state.animator,"phase":state.phase,"age":0.0,"delay":arrival-duration,"duration":duration,"progress":0.0,"start":student.position,"target":door})
 			boarding += 1
 	if boarding <= 0:
 		_notice("학생이 아직 정류장으로 뛰어오고 있어요. 잠시 기다리세요!")
 		return
+	# Reserve capacity at input. Only pupils who crossed the threshold appear as seated.
 	passengers += boarding
 	motion.mark(&"board", boarding_students[-1]["start"], _door_position(), 0.93, mini(boarding, 5))
 	closest["waiting"] = maxi(0, int(closest["waiting"]) - boarding)
@@ -620,10 +668,10 @@ func _attempt_pickup() -> void:
 		if not bool(state["arrived"]) and not bool(state["boarded"]):
 			late_remaining += 1
 	if late_remaining > 0 and passengers < BUS_CAPACITY:
-		_notice(MINIGAME_INPUT.hint("eco_commute", "%d명 탑승 · %d명 뛰어오는 중! 기다려 Space 또는 출발") % [boarding, late_remaining])
+		_notice(MINIGAME_INPUT.hint("eco_commute", "%d명 승차 중 · %d명 뛰어오는 중! 기다려 Space 또는 출발") % [boarding, late_remaining])
 	else:
-		_notice("학생 %d명 탑승! 함께 탈수록 1인당 에너지가 줄어요." % boarding)
-	arcade_event.emit(0, true, "학생 %d명 탑승 · 앞으로 달리세요" % boarding, false)
+		_notice("학생 %d명 승차 중! 함께 탈수록 1인당 에너지가 줄어요." % boarding)
+	arcade_event.emit(0, true, "학생 %d명 승차 중 · 문이 닫히면 출발해요" % boarding, false)
 	flash.color = Color(Color("8de9b2"), VISUAL_STYLE.SUCCESS_FLASH_ALPHA)
 	flash_remaining = 0.20
 	_update_visuals()
@@ -693,12 +741,11 @@ func _draw_route_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vecto
 			ink.stroke([peak + ray * (5 + t * 5), peak + ray * (10 + t * 7)], hue, 2.3)
 
 func _spawn_dropoff_students(school_x: float, count: int) -> void:
-	# Three pupils leave at a time and clear the doorway before the next batch.
-	# The full 45-person flow lasts 3.85 s, with at most nine models visible.
+	# A staggered single-file threshold fans into three paths to school.
 	for student_index in range(count):
 		var lane := student_index % 3 - 1
 		var start := _door_position() + Vector3(float(lane) * 0.08, 0.0, 0.0)
-		var delay := float(int(student_index / 3)) * DROPOFF_BATCH_GAP + float(student_index % 3) * 0.025
+		var delay := 0.215 + student_index * EXIT_INTERVAL
 		dropped_students.append({"node": null, "age": 0.0, "delay": delay, "start": start, "lane": lane, "school_x": school_x, "entrance_x": school_x + SCHOOL_ENTRANCE_OFFSET, "phase": fposmod(float(student_index) * 2.39996, TAU)})
 
 static func dropoff_path_position(record: Dictionary, progress: float) -> Vector3:
@@ -706,7 +753,7 @@ static func dropoff_path_position(record: Dictionary, progress: float) -> Vector
 	var start: Vector3 = record["start"]
 	var entrance := Vector3(float(record["entrance_x"]), PAVEMENT_Y, SCHOOL_ENTRY_Z)
 	var facade := Basis(Vector3.UP, SCHOOL_ENTRY_YAW)
-	var first_step := Vector3(start.x, PAVEMENT_Y, start.z - 0.65)
+	var first_step := Vector3(start.x + lane * 0.43, PAVEMENT_Y, start.z - 1.16)
 	var entry_lane := entrance + facade.x * lane * 1.05 + facade.z * 0.78
 	var finish := entrance + facade.x * lane * 0.48 - facade.z * 0.20
 	var t := clampf(progress, 0.0, 1.0)
@@ -730,32 +777,54 @@ func _face_student(student: Node3D, direction: Vector3) -> void:
 		student.rotation.y = atan2(direction.x, direction.z)
 
 static func boarding_path_position(start: Vector3, target: Vector3, progress: float) -> Vector3:
-	var approach := Vector3(target.x, PAVEMENT_Y, target.z - 0.30)
-	return start.bezier_interpolate(start.lerp(approach, 0.5), approach, target, progress)
+	# Aim for the threshold along a shallow curve with nonzero final speed.
+	var pos := start.lerp(target,progress)
+	pos.z -= 0.28 * sin(PI*progress)
+	pos.y = lerpf(start.y,target.y,smoothstep(0.75,1.0,progress))
+	return pos
 
 func _animate_boarding_students(delta: float) -> void:
-	for index in range(boarding_students.size() - 1, -1, -1):
-		var record: Dictionary = boarding_students[index]
-		if not is_instance_valid(record["node"]):
-			boarding_students.remove_at(index)
-			continue
-		record["age"] = float(record["age"]) + delta
-		var student := record["node"] as Node3D
-		var progress := clampf((float(record["age"]) - float(record["delay"])) / BOARDING_SECONDS, 0.0, 1.0)
-		if progress <= 0.0:
-			continue
-		var start: Vector3 = record["start"]
-		var target: Vector3 = record["target"]
-		var previous := student.position
-		student.position = boarding_path_position(start, target, progress)
-		var step := student.position - previous
-		_face_student(student, step)
-		_play_gait(record, step.length() / maxf(delta, 0.0001))
-		if progress >= 1.0:
-			student.visible = false
-			if record["animator"]:
-				(record["animator"] as AnimationPlayer).stop()
-			boarding_students.remove_at(index)
+	# Process the head of the queue first. Blocked pupils wait, preserving
+	# progress instead of snapping to a clock position when space opens.
+	var ahead: Array[Vector3] = []
+	var remaining: Array[Dictionary] = []
+	for record in boarding_students:
+		if not is_instance_valid(record.node): continue
+		var student: Node3D = record.node
+		record.age += delta
+		var prev := student.position
+		var distance := maxf(0.01,prev.distance_to(record.target))
+		var speed := lerpf(2.65,3.9,smoothstep(0.45,3.6,distance))
+		var desired := clampf((record.age-record.delay)/record.duration,0.0,1.0)
+		var step := minf(1.0,delta*speed/maxf(0.36,record.start.distance_to(record.target)))
+		var next := minf(desired,float(record.progress)+step)
+		var point := boarding_path_position(record.start,record.target,next)
+		for other in ahead:
+			if point.distance_to(other) >= PUPIL_CLEARANCE: continue
+			var lo: float = record.progress
+			var hi := next
+			for j in 6:
+				var mid := (lo+hi)*0.5
+				if boarding_path_position(record.start,record.target,mid).distance_to(other) >= PUPIL_CLEARANCE:
+					lo = mid
+				else: hi = mid
+			next = lo
+			point = boarding_path_position(record.start,record.target,next)
+		record.progress = next
+		student.position = point
+		var actual := point-prev
+		if actual.length() > 0.0001:
+			_face_student(student,actual)
+			_play_gait(record,actual.length()/maxf(delta,0.0001))
+		else:
+			_play_student_animation(record.animator,"idle",record.phase,0.92)
+		if next >= 1.0:
+			student.hide()
+			if record.animator: record.animator.stop()
+		else:
+			ahead.append(point)
+			remaining.append(record)
+	boarding_students = remaining
 
 func _animate_dropoff_students(delta: float) -> void:
 	for index in range(dropped_students.size() - 1, -1, -1):
@@ -802,8 +871,11 @@ func _notice(message: String) -> void:
 	notice_remaining = 1.9
 
 func _update_visuals() -> void:
-	passenger_label.text = "승객  %d / %d명" % [passengers, BUS_CAPACITY]
-	efficiency_label.text = "1인당 에너지  %.1f" % energy_per_person(passengers, route_distance) if passengers > 0 else "1인당 에너지  --"
+	var seated := maxi(0,passengers - boarding_students.size())
+	for exiting in dropped_students:
+		if exiting.age < exiting.delay: seated += 1
+	passenger_label.text = "승객  %d / %d명" % [seated, BUS_CAPACITY]
+	efficiency_label.text = "1인당 에너지  %.1f" % energy_per_person(seated, route_distance) if seated > 0 else "1인당 에너지  --"
 	if not dropped_students.is_empty():
 		efficiency_label.text = "도착 · 1인당 %.1f" % last_trip_per_person
 	var direction := "후진" if bus_speed < -STOP_SPEED_LIMIT else "전진" if bus_speed > STOP_SPEED_LIMIT else "정차"
@@ -858,6 +930,8 @@ func get_next_service_point() -> Dictionary:
 
 func _update_camera_and_bus() -> void:
 	bus.position = Vector3(bus_x, ROAD_SURFACE_Y, BUS_LANE_Z)
+	chassis.rotation.z = pitch
+	chassis.position.y = 0 if motion.reduced else 0.012 * sin(bus_x*3.5) * clampf(absf(bus_speed)/5.0,0.0,1.0)
 	# Signed displacement also keeps the tires in phase on reverse and restart.
 	var wheel_angle := fposmod(-bus_x / wheel_radius, TAU)
 	for wheel in wheels:
@@ -865,7 +939,7 @@ func _update_camera_and_bus() -> void:
 	var aspect := maxf(0.1, viewport.size.aspect())
 	camera.size = maxf(6.5, 13.0 / aspect)
 	var view_width := camera.size * aspect
-	var look_ahead := clampf(view_width * 0.5 - 2.9, 0.0, 5.0)
+	var look_ahead := clampf(view_width * 0.5 - 2.9, 0.0, 5.0) + (0.0 if motion.reduced else steering_delay)
 	camera.position = Vector3(bus_x + look_ahead + 1.3, 6.7, 12.5)
 	camera.look_at(Vector3(bus_x + look_ahead, 1.30, 0), Vector3.UP)
 

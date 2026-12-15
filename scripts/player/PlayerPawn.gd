@@ -43,6 +43,13 @@ var board_animator: AnimationPlayer
 var board_target_yaw := 0.0
 var board_shortcut_jump := false
 var board_stride_length := LEGACY_BOARD_STRIDE_LENGTH
+const StageRig = preload("res://scripts/player/ArcadeRig.gd")
+var rig: StageRig
+
+func use_arcade_rig() -> void:
+	if board_model and not rig:
+		rig = StageRig.new(board_model)
+
 var arcade_stride_length := LEGACY_BOARD_STRIDE_LENGTH
 var board_pose_time := 0.0
 enum ArcadePose { NONE, SIDE, RUNNER, CONTROL }
@@ -138,7 +145,9 @@ func _process(delta: float) -> void:
 	_update_shield_visual(delta)
 	if board_model:
 		if arcade_pose != ArcadePose.NONE:
+			if rig: rig.restore()
 			_advance_arcade_pose(delta)
+			if rig: rig.perform(delta)
 			return
 		board_model.rotation.y = rotate_toward(board_model.rotation.y, board_target_yaw, delta * 12.0)
 		if board_animator.current_animation == &"idle":
@@ -516,6 +525,7 @@ func _advance_arcade_pose(delta: float) -> void:
 	animation_position_ready = true
 	if arcade_pose == ArcadePose.SIDE and absf(distance_x) > 0.0001:
 		board_target_yaw = signf(distance_x) * 1.25
+	if rig and is_finite(rig.facing): board_target_yaw = rig.facing
 	board_model.rotation.y = rotate_toward(board_model.rotation.y, board_target_yaw, 14.0 * delta)
 	match board_animator.current_animation:
 		&"walk", &"run":

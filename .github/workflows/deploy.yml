@@ -98,6 +98,10 @@ jobs:
             QuizMultipleChoiceTest \
             QuizReviewedDataTest \
             HydroPracticeTest \
+            HydroCurrentTest \
+            ArcadeRigTest \
+            ArcadePoseContinuityTest \
+            StandbyPowerSourceTest \
             AllMiniGamePracticeTest \
             EndingPresentationTest \
             RenderQualityTest \

@@ -30,6 +30,8 @@ const STATION_REACH := 0.42
 var viewport: SubViewport
 var world: Node3D
 var hero: Node3D
+var pace := 0.0
+var pickup_time := 0.0
 var cargo_orb: MeshInstance3D
 var sun: Node3D
 var cloud: Node3D
@@ -88,6 +90,9 @@ func _ready() -> void:
 
 func setup(player_data: Dictionary, round_seed: int) -> void:
 	motion.clear()
+	pace = 0.0
+	pickup_time = 0.0
+	if not motion.reduced: viewport.get_node("ArcadeHorizon").get_child(0).breeze = 13.0
 	game_seed = round_seed
 	elapsed = 0.0
 	hero_x = 0.0
@@ -172,8 +177,14 @@ func _build_world() -> void:
 	_build_solar_station()
 	_build_battery_station()
 	_build_city_station()
-	cargo_orb = _sphere("CarriedElectricity", world, Vector3(0, 2.5, 1.75), 0.25, Color("ffe477"), true)
+	cargo_orb = _sphere("CarriedElectricity", world, Vector3(0, 2.5, 1.75), 0.17, Color("ffe477"), true)
 	cargo_orb.visible = false
+	_box("CellGuard",cargo_orb,Vector3(0,-0.115,0),Vector3(0.43,0.055,0.24),Color("254b60"))
+	for side in [-1,1]:
+		_box("Contact",cargo_orb,Vector3(side*0.2,-0.015,0),Vector3(0.056,0.205,0.19),Color("f4d183"))
+		VISUAL_STYLE.shade(world,Vector3(side*CITY_X,0.015,-0.73),Vector2(3.75,2.35))
+		_box("Line",world,Vector3(2.36*side,0.07,2.1),Vector3(4.6,0.018,0.05),Color("42737f"))
+	VISUAL_STYLE.shade(world,Vector3(0,0.016,-0.84),Vector2(3.35,2.10))
 	for index in range(4):
 		var pulse := _sphere("TransportPulse%d" % index, world, Vector3.ZERO, 0.06, Color("ffe477"), true)
 		pulse.visible = false
@@ -233,7 +244,9 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	var hero_data := player_data.duplicate(true)
 	hero_data["index"] = 0
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.SIDE)
-	hero.scale = Vector3.ONE * 2.15
+	hero.scale = Vector3.ONE * 2.28
+	hero.use_arcade_rig()
+	hero.rig.parcel = cargo_orb
 	hero.position = Vector3(0, 0.13, 1.7)
 	if hero.shadow_mesh:
 		hero.shadow_mesh.visible = true
@@ -313,10 +326,12 @@ func _process(delta: float) -> void:
 		notice_remaining = 2.3
 	var axis := float(int(MINIGAME_INPUT.is_pressed(KEY_D) or MINIGAME_INPUT.is_pressed(KEY_RIGHT)) - int(MINIGAME_INPUT.is_pressed(KEY_A) or MINIGAME_INPUT.is_pressed(KEY_LEFT)))
 	var previous_x := hero_x
-	hero_x = clampf(hero_x + axis * RUN_SPEED * delta, SOLAR_X, CITY_X)
-	cargo_orb.position = Vector3(hero_x, 2.43 + sin(visual_time * 6.0) * 0.10, 1.72)
+	pace = move_toward(pace,axis * RUN_SPEED,delta*66.0)
+	hero_x = clampf(hero_x + pace * delta, SOLAR_X, CITY_X)
+	if is_equal_approx(hero_x,previous_x): pace = 0.0
+	pickup_time = maxf(0.0,pickup_time-delta)
 	if cargo != 0:
-		motion.trail(&"wake", Vector3(hero_x, 2.37, 1.72), 0.34, 0.33, cargo)
+		motion.trail(&"wake",cargo_orb.position,0.34,0.23,cargo)
 	else:
 		motion.last_trail = Vector3.INF
 	# A slow frame can cross the station without ending inside it.
@@ -335,14 +350,15 @@ func _process(delta: float) -> void:
 func _try_station_action() -> void:
 	if hero_x <= SOLAR_X + STATION_REACH and cargo == 0 and is_sunny_at(elapsed, game_seed) and battery_units < BATTERY_CAPACITY:
 		cargo = 1
-		motion.mark(&"packet", solar_light.position, Vector3(hero_x, 2.43, 1.72), 0.64, 1)
+		pickup_time = 0.26
+		motion.mark(&"collect", solar_light.position, hero.position, 0.26, 1)
 		notice = "발전소의 남는 전기를 받았어요. 가운데 배터리로!"
 		notice_remaining = 1.5
 		interaction_cooldown = 0.23
 	elif absf(hero_x - BATTERY_X) <= STATION_REACH and cargo == 1:
 		cargo = 0
 		battery_units += 1
-		motion.mark(&"packet", Vector3(hero_x, 2.43, 1.72), battery_cells[battery_units - 1].position, 0.85, 1)
+		motion.mark(&"packet", cargo_orb.position, battery_cells[battery_units - 1].position, 0.34, 1)
 		charging_remaining = 0.9
 		notice = "배터리에 전기 1칸 저장 · 흐릴 때 꺼내요"
 		notice_remaining = 1.5
@@ -351,7 +367,8 @@ func _try_station_action() -> void:
 		interaction_cooldown = 0.23
 	elif absf(hero_x - BATTERY_X) <= STATION_REACH and cargo == 0 and not is_sunny_at(elapsed, game_seed) and battery_units > 0:
 		cargo = 2
-		motion.mark(&"packet", battery_cells[battery_units - 1].position, Vector3(hero_x, 2.43, 1.72), 0.66, 2)
+		pickup_time = 0.26
+		motion.mark(&"collect", battery_cells[battery_units - 1].position, hero.position, 0.26, 2)
 		battery_units -= 1
 		notice = "배터리의 저장 전기를 꺼냈어요. 오른쪽 도시로!"
 		notice_remaining = 1.5
@@ -365,7 +382,9 @@ func _try_station_action() -> void:
 		city_energy_remaining = minf(3.0, city_energy_remaining + 1.0)
 		city_flash_remaining = 0.45
 		supply_remaining = 0.9
-		motion.mark(&"packet", Vector3(hero_x, 2.43, 1.72), city_windows[0].position, 0.78, 2)
+		motion.mark(&"packet", cargo_orb.position, city_windows[0].position, 0.33, 2)
+		cargo_orb.hide()
+		hero.rig.mood = 1.0
 		motion.mark(&"windows", city_windows[0].position, city_windows[-1].position, 1.07)
 		notice = "저장 전기를 도시로 공급 · 불빛이 유지돼요"
 		notice_remaining = 1.5
@@ -375,6 +394,7 @@ func _try_station_action() -> void:
 
 func _draw_relay_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vector2, t: float, alpha: float, value: float) -> void:
 	var hue := Color(Color("ffdc55") if value < 1.5 else Color("70ddff"), alpha)
+	if kind == &"collect": b = ink.project(cargo_orb.global_position)
 	if kind == &"wake":
 		ink.stroke([a.lerp(b, t), b], Color(hue, alpha * 0.65), 3.6 - 2.0 * t)
 	elif kind == &"shortage":
@@ -394,11 +414,12 @@ func _draw_relay_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vecto
 		var curve := PackedVector2Array()
 		for i in range(6):
 			var s := maxf(0, progress - (5-i) * 0.065)
-			curve.append(a.lerp(b, s) + Vector2.UP * sin(s * PI) * 24)
-		ink.stroke(curve, hue, 3.2)
+			curve.append(a.lerp(b, s) + Vector2(24 if kind == &"packet" else -22,-6) * sin(s * PI))
+		if progress >= 1.0: return
+		ink.stroke(curve, hue, 2.7)
 		var head := curve[-1]
-		ink.badge(head, hue.darkened(0.56), 9)
-		ink.stroke([head + Vector2(2,-7), head + Vector2(-3,0), head + Vector2(3,0), head + Vector2(-2,7)], hue, 2.6)
+		ink.badge(head, hue.darkened(0.56), 6)
+		ink.stroke([head + Vector2(1,-4), head + Vector2(-2,0), head + Vector2(2,0), head + Vector2(-1,4)], hue, 1.6)
 
 func _flash(color: Color) -> void:
 	color.a = minf(color.a, VISUAL_STYLE.SUCCESS_FLASH_ALPHA)
@@ -424,13 +445,20 @@ func _update_visuals() -> void:
 	cloud.visible = not sunny
 	solar_light.visible = sunny and battery_units < BATTERY_CAPACITY
 	for cell_index in range(battery_cells.size()):
+		var filling := cell_index == battery_units-1 and charging_remaining > 0.0
+		battery_cells[cell_index].scale.y = lerpf(0.15,1.0,smoothstep(0.0,0.48,0.9-charging_remaining)) if filling else 1.0
+		battery_cells[cell_index].position.y = 1.02 + 0.17 * battery_cells[cell_index].scale.y
 		battery_cells[cell_index].material_override = charged_material if cell_index < battery_units else empty_material
 	battery_light.material_override = charged_material if battery_units > 0 else empty_material
 	var city_lit := city_energy_remaining > 0.0 or sunny
 	for pane in city_windows:
 		pane.material_override = city_on_material if city_lit else city_off_material
 	city_light.material_override = city_on_material if city_lit else city_off_material
-	cargo_orb.visible = cargo != 0
+	hero.rig.grip = 1.0 if cargo else 0.0
+	hero.rig.lean = absf(pace)*0.012
+	hero.rig.bend = 0.48*sin(PI*pickup_time/0.26)
+	cargo_orb.visible = cargo != 0 and (pickup_time < 0.07 or motion.reduced)
+	cloud.position.x = CITY_X if motion.reduced else CITY_X + sin(visual_time*0.74)*0.52
 	if cargo != 0:
 		cargo_orb.material_override = solar_material if cargo == 1 else stored_material
 	for index in range(transfer_pulses.size()):

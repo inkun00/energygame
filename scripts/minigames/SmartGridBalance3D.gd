@@ -32,6 +32,7 @@ var action_fx := preload("res://scripts/minigames/ArcadeMotionLayer.gd").new()
 var viewport: SubViewport
 var world: Node3D
 var camera: Camera3D
+var desk: Node3D
 var hero: Node3D
 var substation_core: MeshInstance3D
 var city_buildings: Array[MeshInstance3D] = []
@@ -51,6 +52,9 @@ var phase_index := 0
 var phase_scored := false
 var phase_adjusted := false
 var balance_combo := 0
+var route_phase := 0.0
+var grid_phase := 0.0
+var traffic: Array[Node3D] = []
 var visual_time := 0.0
 var danger_band := 0
 var city_recovery_time := 2.0
@@ -202,6 +206,25 @@ func _build_city() -> void:
 	ground.material_override = _material(VISUAL_STYLE.ROAD, false)
 	world.add_child(ground)
 
+	for side in [-1,1]:
+		var road_x: float = side * 5.93
+		VISUAL_STYLE.block(world,Vector3(road_x,-0.019,-2.0),Vector3(1.37,0.05,11.9),Color("203244"))
+		for j in 12:
+			VISUAL_STYLE.block(world,Vector3(road_x,0.015,3.50-j),Vector3(0.053,0.012,0.54),Color("facf82"),true)
+		for i in 4:
+			var car := Node3D.new()
+			world.add_child(car)
+			car.position.x = road_x + (0.32 if i%2 else -0.32)
+			car.rotation.y = 0 if i%2 else PI
+			VISUAL_STYLE.block(car,Vector3(0,0.14,0),Vector3(0.39,0.19,0.77),[Color("ffb941"),Color("53bbcc"),Color("cc6164"),Color("98abce")][i])
+			VISUAL_STYLE.block(car,Vector3(0,0.27,-0.04),Vector3(0.34,0.14,0.40),Color("152e48"))
+			for wheel in [-1,1]:
+				VISUAL_STYLE.block(car,Vector3(wheel*0.12,0.15,0.39),Vector3(0.09,0.07,0.04),Color("fff3ac"),true)
+				VISUAL_STYLE.block(car,Vector3(wheel*0.12,0.15,-0.39),Vector3(0.08,0.06,0.04),Color("ff6640"),true)
+				for axle in [-1,1]:
+					VISUAL_STYLE.block(car,Vector3(wheel*0.175,0.081,axle*0.24),Vector3(0.072,0.15,0.15),Color("162237"))
+			VISUAL_STYLE.shade(car,Vector3(0,0.014,0),Vector2(0.66,1.05))
+			traffic.append(car)
 	for row in range(3):
 		for side in [-1, 1]:
 			for column in range(2):
@@ -214,6 +237,7 @@ func _build_city() -> void:
 				building.material_override = normal_building_material
 				world.add_child(building)
 				VISUAL_STYLE.place_prop(building, CITY_HOME, Vector3(0, 0.06, 0), Vector3(0.50, height / 2.65, 0.46))
+				VISUAL_STYLE.shade(world,building.position-Vector3.UP*0.08,Vector2(1.88,1.92))
 				city_buildings.append(building)
 				_build_windows(building, height)
 
@@ -257,7 +281,7 @@ func _build_power_routes() -> void:
 		var line_box := BoxMesh.new()
 		line_box.size = Vector3(0.075, 0.055, 6.5)
 		line.mesh = line_box
-		line.position = Vector3(float(lane) * 3.15, 0.12, -2.0)
+		line.position = Vector3(float(lane) * 2.05, 0.12, -2.0)
 		line.material_override = normal_line_material
 		world.add_child(line)
 		power_lines.append(line)
@@ -267,7 +291,7 @@ func _build_power_routes() -> void:
 			sphere.radius = 0.105
 			sphere.height = 0.21
 			pulse.mesh = sphere
-			pulse.position = Vector3(float(lane) * 3.15, 0.22, 1.1 - float(pulse_index) * 1.55)
+			pulse.position = Vector3(float(lane) * 2.05, 0.22, 1.1 - float(pulse_index) * 1.55)
 			pulse.material_override = balanced_line_material
 			pulse.set_meta("route_offset", float(pulse_index) * 1.55 + float(lane + 1) * 0.37)
 			world.add_child(pulse)
@@ -404,10 +428,12 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	var hero_data := player_data.duplicate(true)
 	hero_data["index"] = 0
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.CONTROL)
-	hero.position = Vector3(0.0, 0.14, 2.75)
-	hero.scale = Vector3.ONE * 1.65
+	hero.position = Vector3(-0.28, 0.0, 2.75)
+	hero.scale = Vector3.ONE * 1.99
 	hero.call("_set_avatar_animation_state", false)
 	VISUAL_STYLE.style_hero(hero)
+	if is_instance_valid(desk): desk.queue_free()
+	desk = VISUAL_STYLE.console(world,hero)
 
 func _process(delta: float) -> void:
 	if not running:
@@ -425,7 +451,7 @@ func _process(delta: float) -> void:
 	var demand_blend := 1.0 - exp(-delta * 1.15)
 	demand = lerpf(demand, demand_target, demand_blend)
 	if is_instance_valid(hero):
-		hero.present_operator(input_direction, delta, action_fx.reduced)
+		VISUAL_STYLE.operate(hero,desk,input_direction,delta,action_fx.reduced)
 
 	var difference := supply - demand
 	var balanced := absf(difference) <= BALANCE_TOLERANCE
@@ -446,6 +472,7 @@ func _process(delta: float) -> void:
 		if score_tick >= 1.0:
 			phase_scored = true
 			city_recovery_time = 0.0
+			hero.rig.mood = 1.0
 			action_fx.play_cue(&"balanced", 1.4)
 			balance_combo += 1
 			arcade_event.emit(0, true, "수요와 공급의 작은 차이를 1초 지켰어요!", true)
@@ -535,14 +562,20 @@ func _update_city_visuals(delta: float, difference: float, balanced: bool) -> vo
 	for line in power_lines:
 		line.material_override = line_material
 	var flow_speed := lerpf(1.5, 5.5, clampf(supply / 120.0, 0.0, 1.0))
+	route_phase = fposmod(route_phase+flow_speed*delta,6.5)
+	grid_phase = fposmod(grid_phase+delta*(3.0+supply*0.035),TAU)
+	for i in traffic.size():
+		var t := fposmod((0.0 if action_fx.reduced else visual_time*1.56)+(i%4)*2.78+floori(i/4.0)*2.0,11.4)
+		traffic[i].position.z = -7.75+t if i%2 else 3.65-t
+		traffic[i].scale = Vector3.ONE * maxf(0.002, smoothstep(0.0,0.68,minf(t,11.4-t)))
 	for pulse in power_pulses:
 		var offset := float(pulse.get_meta("route_offset", 0.0))
-		pulse.position.z = 1.15 - fmod(visual_time * flow_speed + offset, 6.5)
+		pulse.position.z = 1.15 - fmod(route_phase + offset, 6.5)
 		pulse.material_override = line_material
 		pulse.visible = difference >= -DANGER_DIFFERENCE
 	if is_instance_valid(substation_core):
 		substation_core.material_override = line_material
-		var beat := 1.0 + sin(visual_time * (3.0 + supply * 0.035)) * 0.08
+		var beat := 1.0 + sin(grid_phase) * 0.08
 		substation_core.scale = Vector3.ONE * beat
 	var target_alpha := 0.13 if absf(difference) >= DANGER_DIFFERENCE else 0.0
 	danger_tint.color.a = lerpf(danger_tint.color.a, target_alpha, clampf(delta * 7.0, 0.0, 1.0))

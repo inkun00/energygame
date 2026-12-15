@@ -21,6 +21,7 @@ var action_fx := preload("res://scripts/minigames/ArcadeMotionLayer.gd").new()
 var viewport: SubViewport
 var world: Node3D
 var camera: Camera3D
+var desk: Node3D
 var hero: Node3D
 var turbine_head: Node3D
 var rotor: Node3D
@@ -29,6 +30,9 @@ var wind_vane: Node3D
 var wind_streaks: Array[MeshInstance3D] = []
 var main_blades: Array[Node3D] = []
 var background_rotors: Array[Node3D] = []
+var braking_speed := 0.0
+var braking_age := 0.0
+var moving_trees: Array[Node3D] = []
 var rotor_speed := 0.0
 var background_rotor_speed := 0.0
 var brake_pads: Array[MeshInstance3D] = []
@@ -203,6 +207,14 @@ func _build_landscape() -> void:
 	world.add_child(service_pad)
 
 	for side in [-1, 1]:
+		for j in 6:
+			var at := Vector3(side*(4.7+0.81*j),-0.03,1.2-0.64*(j%3))
+			var tree := VISUAL_STYLE.place_prop(world,preload("res://assets/models/village/broadleaf.glb"),at,Vector3.ONE*(0.36+0.10*(j%3)))
+			moving_trees.append(tree)
+			VISUAL_STYLE.shade(world,at+Vector3.UP*0.01,Vector2(2.1,1.18))
+			for k in 3:
+				var blade := VISUAL_STYLE.block(world,at+Vector3(0.18*k,0.11,0.48),Vector3(0.05,0.24,0.06),Color("aeda7b"))
+				moving_trees.append(blade)
 		for z_index in range(3):
 			_build_background_turbine(Vector3(float(side) * (5.2 + z_index), 0.0, -3.0 - z_index * 3.2), 0.52 - z_index * 0.07)
 
@@ -538,10 +550,12 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	var hero_data := player_data.duplicate(true)
 	hero_data["index"] = 0
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.CONTROL)
-	hero.position = Vector3(0.0, 0.14, 3.2)
-	hero.scale = Vector3.ONE * 1.75
+	hero.position = Vector3(-0.31, 0.14, 2.78)
+	hero.scale = Vector3.ONE * 1.99
 	hero.call("_set_avatar_animation_state", false)
 	VISUAL_STYLE.style_hero(hero)
+	if is_instance_valid(desk): desk.queue_free()
+	desk = VISUAL_STYLE.console(world,hero)
 
 func _process(delta: float) -> void:
 	if not running or not is_instance_valid(turbine_head):
@@ -563,7 +577,7 @@ func _process(delta: float) -> void:
 	turbine_head.rotation.y = deg_to_rad(turbine_yaw)
 	wind_vane.rotation.y = deg_to_rad(wind_angle)
 	if is_instance_valid(hero):
-		hero.present_operator(input_direction, delta, action_fx.reduced)
+		VISUAL_STYLE.operate(hero,desk,1.0 if MINIGAME_INPUT.is_pressed(KEY_SPACE) else input_direction,delta,action_fx.reduced)
 
 	var alignment := _alignment_efficiency()
 	var generated_power := _generated_power_percent(alignment)
@@ -634,6 +648,7 @@ func _update_brake_input(down: bool) -> void:
 func _engage_storm_brake(award: bool = true) -> void:
 	action_fx.play_cue(&"brake", 1.30)
 	phase_scored = true
+	if is_instance_valid(hero): hero.rig.mood = 1.0
 	brake_active = true
 	if is_instance_valid(nacelle):
 		nacelle.material_override = safe_material
@@ -643,6 +658,7 @@ func _engage_storm_brake(award: bool = true) -> void:
 
 func _finish_wind_phase() -> void:
 	if storm_phase and not phase_scored:
+		if is_instance_valid(hero): hero.rig.mood = -1.0
 		_break_turbine_blades()
 		_show_status_popup(false, "강풍 브레이크를 놓쳤어요")
 		arcade_event.emit(35, false, "너무 강한 바람에서는 터빈을 멈춰야 고장을 막습니다.", false)
@@ -691,7 +707,13 @@ func _update_rotor(delta: float, power_percent: float) -> void:
 		var spacing := lerpf(0.63, 0.455, smoothstep(0.0, 1.0, pad_travel))
 		brake_pads[i].position.x = spacing * (-1.0 if i == 0 else 1.0)
 	var previous_speed := rotor_speed
-	rotor_speed = move_toward(rotor_speed, target_speed, delta * (24.0 if brake_active else 5.0))
+	if brake_active:
+		if braking_age <= 0.0: braking_speed = rotor_speed
+		braking_age += delta
+		rotor_speed = braking_speed * (1.0 - smoothstep(0.0,0.40,braking_age))
+	else:
+		braking_age = 0.0
+		rotor_speed = move_toward(rotor_speed,target_speed,delta*5.0)
 	rotor.rotation.z -= delta * (previous_speed + rotor_speed) * 0.5
 	var farm_target := 0.0 if storm_phase else lerpf(0.8, 4.6, wind_factor)
 	var previous_farm_speed := background_rotor_speed
@@ -706,6 +728,13 @@ func _update_wind_streaks(delta: float) -> void:
 	var radians := deg_to_rad(wind_angle)
 	var direction := Vector3(sin(radians), 0.0, cos(radians)).normalized()
 	var wind_factor := clampf((float(wind_speed) - 7.0) / 25.0, 0.0, 1.0)
+	if not action_fx.reduced:
+		viewport.get_node("ArcadeHorizon").get_child(0).breeze = direction.x * (13+wind_factor*35)
+		for tree in moving_trees:
+			var gust := (0.045+wind_factor*0.125) * (0.82 + 0.42*sin(visual_time*3.2+tree.position.x))
+			var sway := gust * (3.6 if tree is MeshInstance3D and tree.mesh is BoxMesh else 1.0)
+			tree.rotation.z = lerpf(tree.rotation.z, -sway*direction.x, 1.0-exp(-delta*4))
+			tree.rotation.x = lerpf(tree.rotation.x, sway*direction.z, 1.0-exp(-delta*4))
 	var movement := direction * delta * lerpf(2.4, 10.5, wind_factor)
 	for streak_index in range(wind_streaks.size()):
 		var streak := wind_streaks[streak_index]

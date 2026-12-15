@@ -156,8 +156,8 @@ func _hydro() -> bool:
 	game.open_gate = -1
 	game._update_visuals()
 	rotation_before = game.turbine.rotation_degrees.z
-	game._animate_world(0.2)
-	_check(not game.power_line.visible and game.turbine.rotation_degrees.z > rotation_before, "Hydro: cutting flow stops generation immediately while the runner coasts")
+	game._animate_world(0.26)
+	_check(not game.power_line.visible and game.turbine.rotation_degrees.z < rotation_before, "Hydro: cutting flow stops generation immediately while the runner coasts")
 	rotation_before = game.turbine.rotation_degrees.z
 	game._animate_world(0.2)
 	_check(is_equal_approx(rotation_before, game.turbine.rotation_degrees.z), "Hydro: the runner must settle without water flow")

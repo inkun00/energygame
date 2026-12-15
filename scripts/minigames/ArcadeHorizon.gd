@@ -13,6 +13,14 @@ const PAINT := {
 	"HeatLeakDash3D": ["188ed0","ffe8b0","97cde1","4d97bc","336994"]
 }
 var scene: String
+var drift := 0.0
+var breeze := 0.0
+
+func _process(delta: float) -> void:
+	if breeze == 0.0: return
+	var old := int(drift)
+	drift = fposmod(drift + breeze * delta, 1302.0)
+	if int(drift) != old: queue_redraw()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED: queue_redraw()
@@ -36,7 +44,7 @@ func _draw() -> void:
 		draw_circle(Vector2(950,87),20,Color("3a376b"))
 	else:
 		for i in 6:
-			var p := Vector2(48+i*217,78+(i*53)%55)
+			var p := Vector2(fposmod(105+i*217+drift,1302.0)-57,78+(i*53)%55)
 			var w := 35.0 if i%2 else 53.0
 			var cloud := Color("fffdf5ad")
 			draw_colored_polygon(PackedVector2Array([p+Vector2(-w,0),p+Vector2(-w*0.64,-10),p+Vector2(-w*0.32,-11),p+Vector2.ZERO+Vector2(-6,-22),p+Vector2(13,-22),p+Vector2(w*0.54,-8),p+Vector2(w*0.8,-8),p+Vector2(w,0)]),cloud)

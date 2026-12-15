@@ -49,6 +49,14 @@ var course_root: Node3D
 var hero: Node3D
 var rng := RandomNumberGenerator.new()
 var running := false
+var handling := {}
+var grip_age := 0.0
+var brake_time := 0.0
+var start_x := 0.0
+var stand_x := 0.0
+var socket_origin := Vector3.ZERO
+var landing := 0.0
+var air_notice := 0.0
 var run_velocity := 0.0
 var vertical_velocity := 0.0
 var room_index := 0
@@ -94,6 +102,10 @@ func _ready() -> void:
 
 func setup(player_data: Dictionary, game_seed: int) -> void:
 	motion.clear()
+	handling = {}
+	air_notice = 0.0
+	landing = 0.0
+	if not motion.reduced: viewport.get_node("ArcadeHorizon").get_child(0).breeze = 7.0
 	rng.seed = game_seed
 	room_index = 0
 	saved_watts = 0
@@ -173,6 +185,7 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.SIDE)
 	hero.position = Vector3(1.0, GROUND_Y, 1.0)
 	hero.scale = Vector3.ONE * 2.8
+	hero.use_arcade_rig()
 	hero.call("_set_avatar_animation_state", false)
 	VISUAL_STYLE.style_hero(hero)
 
@@ -274,7 +287,10 @@ func _build_device(spec: Dictionary) -> void:
 	var plug_mesh := BoxMesh.new()
 	plug_mesh.size = Vector3(0.105, 0.085, 0.045)
 	plug.mesh = plug_mesh
-	plug.position = Vector3(0.72, 0.34, 0.45)
+	plug.position = Vector3(0.33, 0.57, 0.46)
+	VISUAL_STYLE.shade(station, Vector3(0,0.048,0),Vector2(1.89,0.91))
+	VISUAL_STYLE.block(station, Vector3(0.33,0.31,0.37),Vector3(0.21,0.58,0.08),Color("607d89"))
+	VISUAL_STYLE.block(station, Vector3(0.33,0.57,0.38),Vector3(0.34,0.25,0.12),Color("f4dec5"))
 	plug.material_override = neutral_material
 	station.add_child(plug)
 	VISUAL_STYLE.place_prop(plug, PLUG_MODEL, Vector3(0, -0.16, -0.10), Vector3(0.58, 0.31, 0.18))
@@ -333,15 +349,24 @@ func _process(delta: float) -> void:
 	if MINIGAME_INPUT.is_pressed(KEY_D): direction += 1.0
 	direction = clampf(direction, -1.0, 1.0)
 	var jump_down := MINIGAME_INPUT.is_pressed(KEY_W) or MINIGAME_INPUT.is_pressed(KEY_UP)
-	if jump_down and not jump_was_down and is_zero_approx(vertical_velocity) and hero.position.y <= _floor_height_at(hero.position.x, hero.position.y) + 0.02:
+	if handling.is_empty() and jump_down and not jump_was_down and is_zero_approx(vertical_velocity) and hero.position.y <= _floor_height_at(hero.position.x, hero.position.y) + 0.02:
 		vertical_velocity = JUMP_IMPULSE
 		motion.mark(&"jump", hero.position, hero.position, 0.40)
 	jump_was_down = jump_down
+	var incoming := vertical_velocity
 	_update_jump(delta)
+	if incoming < -1.0 and vertical_velocity == 0.0: landing = 0.19
+	landing = maxf(0,landing-delta)
+	hero.rig.bend = 0.65*sin(PI*landing/0.19) + 0.37*smoothstep(5.8,7.4,vertical_velocity)
+	hero.rig.lean = absf(run_velocity)*0.017
 	run_velocity = move_toward(run_velocity, direction * RUN_SPEED, RUN_ACCELERATION * delta)
 	var old_x := hero.position.x
 	var desired_x := clampf(old_x + run_velocity * delta, 0.6, COURSE_END)
-	hero.position.x = _constrain_by_furniture(old_x, desired_x)
+	if handling.is_empty():
+		hero.position.x = _constrain_by_furniture(old_x, desired_x)
+	else:
+		run_velocity = 0.0
+		_approach_socket(delta)
 	if (is_equal_approx(hero.position.x, 0.6) and run_velocity < 0.0) or (is_equal_approx(hero.position.x, COURSE_END) and run_velocity > 0.0):
 		run_velocity = 0.0
 	hero.present_arcade_step(hero.position.x - old_x)
@@ -351,9 +376,45 @@ func _process(delta: float) -> void:
 	_update_device_passes()
 	_update_hud()
 	var space_down := MINIGAME_INPUT.is_pressed(KEY_SPACE)
-	if space_down and not space_was_down:
-		_try_disconnect()
+	if space_down and not space_was_down and not is_zero_approx(vertical_velocity):
+		air_notice = 0.82
+	elif space_down and not space_was_down and handling.is_empty():
+		handling = _nearest_unresolved_device()
+		if handling.is_empty():
+			_try_disconnect()
+		else:
+			start_x = hero.position.x
+			socket_origin = handling.plug.global_position
+			var side := 1.0 if socket_origin.x >= start_x else -1.0
+			stand_x = socket_origin.x-side*0.43
+			brake_time = maxf(0.1,absf(start_x-stand_x)*1.4/RUN_SPEED)
+			grip_age = 0.0
+			hero.rig.facing = side * 2.18
 	space_was_down = space_down
+	air_notice = maxf(0.0,air_notice-delta)
+	if air_notice>0: action_label.text = "착지한 뒤 플러그를 다시 눌러요."
+
+func _approach_socket(delta: float) -> void:
+	grip_age += delta
+	hero.position.x = lerpf(start_x,stand_x,smoothstep(0.0,brake_time,grip_age))
+	var t := grip_age - brake_time
+	var extension := smoothstep(-0.085,0.12,t)*(1.0-smoothstep(0.24,0.38,t))
+	hero.rig.lean = 0.0
+	hero.rig.bend = extension * 0.98
+	hero.rig.reach_weight = extension
+	if t >= 0.12 and not handling.resolved:
+		_resolve_device(handling,true)
+		hero.rig.mood = 1.0 if handling.waste else -1.0
+	var plug: Node3D = handling.plug
+	var pull := smoothstep(0.12,0.24,t)
+	var hang := smoothstep(0.25,0.42,t)
+	plug.global_position = socket_origin + Vector3(signf(stand_x-socket_origin.x)*0.12*pull,-0.31*hang,0.12*pull)
+	plug.rotation.z = -0.73*hang
+	hero.rig.reach = plug.global_position
+	if t >= 0.42:
+		hero.rig.facing = INF
+		hero.rig.reach_weight = 0.0
+		handling = {}
 
 func _update_jump(delta: float) -> void:
 	var floor_height := _floor_height_at(hero.position.x, hero.position.y)
@@ -419,7 +480,7 @@ func _animate_scene() -> void:
 
 func _update_device_passes() -> void:
 	for record in device_records:
-		if bool(record["resolved"]): continue
+		if bool(record["resolved"]) or record == handling: continue
 		var deadline := float(record.get("miss_deadline", -1.0))
 		if deadline >= 0.0 and play_elapsed >= deadline:
 			_resolve_device(record, false)
@@ -432,6 +493,7 @@ func _update_device_passes() -> void:
 
 func _nearest_unresolved_device() -> Dictionary:
 	var nearest: Dictionary = {}
+	if not is_zero_approx(vertical_velocity): return nearest
 	var best_distance := INF
 	for record in device_records:
 		if bool(record["resolved"]): continue
@@ -474,9 +536,6 @@ func _resolve_device(record: Dictionary, disconnect: bool) -> void:
 		if activity: activity.visible = false
 		if is_instance_valid(plug):
 			plug.material_override = safe_material if is_waste else danger_material
-			var tween := create_tween().set_parallel(true)
-			tween.tween_property(plug, "position", plug.position + Vector3(0.30, -0.08, 0.12), 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tween.tween_property(plug, "rotation_degrees:z", -20.0, 0.24)
 		if is_waste:
 			var points := score_for_saved_watts(watts)
 			saved_watts += watts

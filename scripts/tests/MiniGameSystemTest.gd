@@ -281,14 +281,18 @@ func _run() -> void:
 			hydro._update_station()
 			for tap in range(7):
 				hydro._tap_selected_gate()
-			_check(hydro.open_gate == 2 and hydro.charge == 0.0 and hydro.active_channels[2].visible, "충분히 연타하면 잠긴 상단 수문이 열리고 물이 터빈으로 흘러야 합니다.")
+			_check(hydro.open_gate == 2 and hydro.charge == 0.0 and not hydro.city_light.visible, "충분히 연타하면 잠긴 상단 수문이 열리고 물이 터빈으로 흘러야 합니다.")
 			var before_level: float = hydro.water_level
 			var before_rotation: float = hydro.turbine.rotation_degrees.z
-			hydro._animate_world(0.2)
-			hydro._advance_simulation(0.25)
+			for step in 15:
+				hydro._advance_simulation(1.0 / 60.0)
+				hydro._animate_world(1.0 / 60.0)
 			_check(hydro.water_level < before_level and hydro.generated_kwh > 0.0 and modal.score > 0, "수문 방류로 저수위가 내려가며 전기 생산량과 점수가 쌓여야 합니다.")
-			_check(hydro.turbine.rotation_degrees.z > before_rotation and hydro.generator_light.visible and hydro.city_light.visible, "물의 낙차가 터빈·발전기·도시 점등으로 이어져야 합니다.")
+			_check(hydro.active_channels[2].visible and hydro.turbine.rotation_degrees.z < before_rotation and hydro.generator_light.visible and hydro.city_light.visible, "물의 낙차가 터빈·발전기·도시 점등으로 이어져야 합니다.")
 			hydro._close_open_gate(true)
+			hydro._animate_world(0.06)
+			_check(hydro.active_channels[2].visible, "수문이 닫히는 동안 수로에 남은 물이 보여야 합니다.")
+			hydro._animate_world(0.24)
 			_check(hydro.open_gate == -1 and not hydro.active_channels[2].visible, "플레이어가 같은 레버에서 직접 방류를 끝낼 수 있어야 합니다.")
 			_check(hydro.generated_kwh > 0.05 and hydro.water_level < hydro.highest_open_level - 3.0 and hydro.managed_closures == 1, "발전해 수위가 내려간 뒤 직접 닫아 다시 물을 모으는 행동을 기록해야 합니다.")
 			hydro.water_level = 99.5
@@ -408,11 +412,14 @@ func _run() -> void:
 			_check(commute.passengers == 43, "세 번째 정류장에서도 이미 도착한 학생을 태울 수 있어야 합니다.")
 			commute._animate_students(10.0)
 			commute._attempt_pickup()
-			_check(commute.passengers == 45 and commute.passenger_label.text.contains("45 / 45"), "기다린 학생을 태우되 45명 정원을 넘지 않아야 합니다.")
+			_check(commute.passengers == 45 and not commute.passenger_label.text.contains("45 / 45") and commute.boarding_students.size() == 45, "기다린 학생을 태우되 45명 정원을 넘지 않아야 합니다.")
 			commute.bus_x = commute.SCHOOL_OFFSET + commute.SCHOOL_REACH + 0.2
 			commute.route_distance = commute.SCHOOL_OFFSET
 			commute.bus_speed = 0.0
 			commute._check_school_stop()
+			commute._animate_boarding_students(10.0)
+			commute._update_visuals()
+			_check(commute.passenger_label.text.contains("45 / 45"), "문을 통과한 뒤 탑승 인원을 표시해야 합니다.")
 			_check(commute.passengers == 45 and modal.score == 0, "하차 구역 밖에 정차하면 학생이 내리거나 점수를 얻지 않아야 합니다.")
 			commute.bus_x = commute.SCHOOL_OFFSET + 0.1
 			commute.bus_speed = 1.0
@@ -427,15 +434,17 @@ func _run() -> void:
 			var school: Dictionary = commute.segments[0]
 			_check(float(school["school_door_open"]) == 1.0 and (school["school_door_left"] as Node3D).position.x < -0.38 and (school["school_door_right"] as Node3D).position.x > 0.38, "학생들이 들어갈 때 학교 문도 열려야 합니다.")
 			commute._animate_dropoff_students(0.1)
+			_check(not is_instance_valid(commute.dropped_students[0].node), "문이 열리기 전에 학생이 나오면 안 됩니다.")
+			commute._animate_dropoff_students(0.2)
 			var visible_exits := 0
 			var scheduled_exits := 0
 			for exiting in commute.dropped_students:
-				if float(exiting["delay"]) <= 0.1:
+				if float(exiting["delay"]) <= 0.3:
 					scheduled_exits += 1
 				if is_instance_valid(exiting["node"]):
 					visible_exits += 1
 			_check(visible_exits == scheduled_exits and visible_exits > 0 and visible_exits <= 3, "45명 하차 모델은 세 갈래 보행 경로의 출발 시각대로 소수씩 등장해 초기 렌더링 부하를 제한해야 합니다.")
-			commute._animate_dropoff_students(0.5)
+			commute._animate_dropoff_students(0.3)
 			var first_exit: Dictionary = commute.dropped_students[0]
 			if is_instance_valid(first_exit["node"]):
 				var first_node: Node3D = first_exit["node"]
@@ -587,6 +596,9 @@ func _test_standby_course(modal: Node, round_seconds: float) -> bool:
 		game.run_velocity = 0.0
 		var correct_before: int = modal.correct
 		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [KEY_SPACE])
+		_check(not late_device.disconnected, "손이 플러그에 닿기 전에 전원이 끊어지면 안 됩니다.")
+		for frame in 36:
+			MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [])
 		_check(late_device.disconnected and "0 W" in late_device.label.text and modal.correct == correct_before + 1, "후반 기기에서도 차단 키를 누르면 0 W가 되고 정답을 기록해야 합니다.")
 		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [])
 		MINIGAME_INPUT.simulate_demonstration(game, &"_process", 1.0 / 60.0, [KEY_SPACE])

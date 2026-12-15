@@ -73,6 +73,9 @@ var overlay_label: Label
 var score_rule_label: Label
 var sun_timer_label: Label
 var panel_gate_index := 0
+var shrubs: Array[Node3D] = []
+var landing := 0.0
+var reflected := Vector3.ZERO
 var struck_panel := Vector3.ZERO
 
 func _init() -> void:
@@ -92,6 +95,8 @@ func _ready() -> void:
 
 func setup(player_data: Dictionary, game_seed: int) -> void:
 	action_fx.clear()
+	if not action_fx.reduced: viewport.get_node("ArcadeHorizon").get_child(0).breeze = 8.0
+	landing = 0.0
 	lane_choice_made = false
 	rng.seed = game_seed
 	visual_rng.seed = game_seed ^ 0x5A71
@@ -171,7 +176,7 @@ func _build_world() -> void:
 	camera.fov = 53.0
 	camera.current = true
 	world.add_child(camera)
-	camera.look_at(Vector3(0, 0.8, -7.8), Vector3.UP)
+	camera.look_at(Vector3(0, 0.25, -7.8), Vector3.UP)
 
 	_build_ground()
 	_build_sun()
@@ -204,6 +209,11 @@ func _build_ground() -> void:
 		field.material_override = _material(VISUAL_STYLE.FIELD, false)
 		world.add_child(field)
 
+	for side in [-1,1]:
+		VISUAL_STYLE.block(world,Vector3(4.78*side,0,-13.5),Vector3(0.1,0.04,46),Color("f1e2a7"))
+		for j in 10:
+			var marker := VISUAL_STYLE.block(world,Vector3(4.94*side,0.05,5.0-j*4.5),Vector3(0.18,0.15,2.2),Color("c4dad3"))
+			road_stripes.append(marker)
 	for lane_separator in [-1.35, 1.35]:
 		for stripe_index in range(10):
 			var stripe := MeshInstance3D.new()
@@ -242,6 +252,11 @@ func _build_horizon() -> void:
 func _spawn_static_asset(scene: PackedScene, position_value: Vector3, scale_value: Vector3, yaw_degrees: float) -> Node3D:
 	var instance := scene.instantiate() as Node3D
 	instance.position = position_value
+	if scene == BUSH_MODEL: instance.scale *= 3.5
+	if scene == TREE_MODEL or scene == BUSH_MODEL:
+		instance.position.y = -0.11
+		shrubs.append(instance)
+		VISUAL_STYLE.shade(instance, Vector3(0,0.012,0), Vector2(2.7,1.6) if scene == TREE_MODEL else Vector2(0.42,0.31))
 	instance.scale = scale_value
 	instance.rotation_degrees.y = yaw_degrees
 	world.add_child(instance)
@@ -319,6 +334,7 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.RUNNER, RUN_SPEED)
 	hero.position = Vector3.ZERO
 	hero.scale = Vector3.ONE * 2.15
+	hero.use_arcade_rig()
 	hero.call("_set_avatar_animation_state", true)
 	VISUAL_STYLE.style_hero(hero)
 
@@ -336,6 +352,7 @@ func _spawn_panel_gate(start_z: float = -30.0) -> void:
 		var station := Node3D.new()
 		station.position.x = LANES[lane_index]
 		gate.add_child(station)
+		VISUAL_STYLE.shade(station,Vector3(0,0.016,0),Vector2(1.9,0.70))
 		var panel := Node3D.new()
 		panel.name = "TrackingPanel%d" % lane_index
 		panel.scale = Vector3.ONE * 1.65
@@ -411,7 +428,9 @@ func _spawn_terrain_obstacle(start_z: float = -32.0, forced_spec_index: int = -1
 	var obstacle := AnimatableBody3D.new()
 	obstacle.name = "KenneyHazard_%s" % str(spec["name"])
 	obstacle.position = Vector3(LANES[rng.randi_range(0, 2)], 0.0, start_z)
-	obstacle.sync_to_physics = true
+	# Each fixed step owns its transform, including two steps per 30 Hz frame.
+	obstacle.sync_to_physics = false
+	VISUAL_STYLE.shade(obstacle, Vector3(0,0.01,0), Vector2(1.85,1.15))
 	obstacle.set_meta("solar_dash_hazard", true)
 	world.add_child(obstacle)
 	var visual := (spec["scene"] as PackedScene).instantiate() as Node3D
@@ -436,9 +455,12 @@ func _spawn_terrain_obstacle(start_z: float = -32.0, forced_spec_index: int = -1
 	terrain_obstacles.append(record)
 
 func _physics_process(delta: float) -> void:
-	if not running or not is_instance_valid(hero_body):
-		return
 	action_fx.advance(delta)
+	if not is_instance_valid(hero_body): return
+	if not running:
+		if jump_height > 0.02 or landing > 0.0:
+			_update_hero_physics(delta)
+		return
 	hit_cooldown = maxf(0.0, hit_cooldown - delta)
 	_update_hero_physics(delta)
 	_update_sun(delta)
@@ -446,6 +468,12 @@ func _physics_process(delta: float) -> void:
 	_update_spawning(delta)
 	_update_panel_guides()
 	distance += RUN_SPEED * delta
+	if not action_fx.reduced:
+		camera.position.x = lerpf(camera.position.x, hero_body.position.x * 0.18, 1.0-exp(-5.5*delta))
+		for shrub in shrubs:
+			shrub.position.z += delta * RUN_SPEED
+			if shrub.position.z > 7.0: shrub.position.z -= 39.0
+			shrub.rotation.z = sin(distance * 0.29 + shrub.position.x) * 0.044
 	if is_instance_valid(sun):
 		sun.rotation.y += delta * 0.18
 
@@ -457,12 +485,14 @@ func _update_hero_physics(delta: float) -> void:
 		direction -= 1.0
 	if MINIGAME_INPUT.is_pressed(KEY_D) or MINIGAME_INPUT.is_pressed(KEY_RIGHT):
 		direction += 1.0
+	if not running: direction = 0.0
 	lane_choice_made = lane_choice_made or not is_zero_approx(direction)
+	var airborne := not hero_body.is_on_floor()
 	var velocity := hero_body.velocity
 	velocity.x = move_toward(velocity.x, direction * STEER_SPEED, STEER_SPEED * 12.0 * delta)
 	if not hero_body.is_on_floor():
 		velocity.y -= GRAVITY * delta
-	if (MINIGAME_INPUT.is_pressed(KEY_SPACE) or MINIGAME_INPUT.is_pressed(KEY_W) or MINIGAME_INPUT.is_pressed(KEY_UP)) and hero_body.is_on_floor():
+	if running and (MINIGAME_INPUT.is_pressed(KEY_SPACE) or MINIGAME_INPUT.is_pressed(KEY_W) or MINIGAME_INPUT.is_pressed(KEY_UP)) and hero_body.is_on_floor():
 		velocity.y = JUMP_FORCE
 	# 충돌로 뒤로 밀린 뒤 감쇠되는 속도와 원래 달리기 위치로 향하는 복원력을 적용합니다.
 	velocity.z += (PLAYER_Z - hero_body.position.z) * FORWARD_SPRING * delta
@@ -473,7 +503,17 @@ func _update_hero_physics(delta: float) -> void:
 	jump_velocity = hero_body.velocity.y
 	jump_height = maxf(0.0, hero_body.position.y - GROUND_Y)
 	VISUAL_STYLE.update_contact_shadow(hero, GROUND_Y, jump_height)
-	_handle_physical_collisions()
+	if airborne and hero_body.is_on_floor() and velocity.y < -1.5:
+		landing = 0.20
+		if not action_fx.reduced:
+			action_fx.mark(&"dust",hero_body.position,hero_body.position+Vector3.BACK*2.2,0.32,clampf(-velocity.y/6.4,0.3,1))
+	landing = maxf(0, landing - delta)
+	hero.rig.bend = 0.78 * sin(landing * PI / 0.20)
+	if not hero_body.is_on_floor():
+		hero.rig.bend += 0.48 * smoothstep(4.3,6.4,velocity.y)
+	hero.rig.lean = 0.08 - 0.10 * clampf(velocity.y / JUMP_FORCE,-1,1)
+	hero.rig.tilt = velocity.x * 0.008
+	if running: _handle_physical_collisions()
 	# 좌우 이동과 점프가 스프라이트만 움직이는 느낌이 들지 않도록 살짝 기울입니다.
 	hero.rotation.z = lerpf(hero.rotation.z, -direction * 0.12, clampf(delta * 8.0, 0.0, 1.0))
 
@@ -502,7 +542,11 @@ func _resolve_hazard_collision(obstacle: Node3D) -> void:
 		hero_body.velocity.y = maxf(hero_body.velocity.y, KNOCKBACK_LIFT)
 		var penalty := int(record.get("penalty", 22))
 		var obstacle_name := str(record.get("name", "장애물"))
-		struck_panel = hero_body.position + Vector3.UP * 0.50
+		struck_panel = obstacle.position + Vector3.UP * 0.38
+		hero.rig.mood = -1.0
+		obstacle.collision_layer = 0
+		record["impact"] = -side_direction
+		record["roll_age"] = 0.0
 		action_fx.play_cue(&"impact", 0.52)
 		arcade_event.emit(penalty, false, "%s에 부딪혀 뒤로 밀렸어요." % obstacle_name, false)
 		return
@@ -520,6 +564,12 @@ func _update_course(delta: float) -> void:
 			panel_gates.remove_at(gate_index)
 			continue
 		gate.position.z += RUN_SPEED * delta
+		# Retract into the road before the body reaches the row. The scoring
+		# normal is unchanged and lane choice is sampled at the original line.
+		var gap := hero_body.position.z - gate.position.z
+		if gap < 1.55 and not record.resolved:
+			for station in gate.get_children():
+				station.position.y = -1.6 * (1.0 - smoothstep(0.24,1.55,gap))
 		if not bool(record.get("resolved", false)) and gate.position.z >= hero_body.position.z - 0.2:
 			record["resolved"] = true
 			_resolve_panel_gate(record)
@@ -546,7 +596,18 @@ func _update_course(delta: float) -> void:
 		if not is_instance_valid(obstacle):
 			terrain_obstacles.remove_at(obstacle_index)
 			continue
-		obstacle.position.z += RUN_SPEED * delta
+		if record.has("impact"):
+			var age := float(record.roll_age)
+			record.roll_age = age + delta
+			# Integrate a fixed lateral impulse independently of subsequent steering.
+			var travel := 3.0 * (exp(-4.5*age) - exp(-4.5*(age+delta)))
+			obstacle.position.x += float(record.impact) * travel
+			obstacle.position.z += RUN_SPEED * delta * smoothstep(0.0,0.28,age)
+			var visual := obstacle.get_child(1) as Node3D
+			visual.rotation.y -= float(record.impact) * travel * 1.2
+			obstacle.position.y = 0.095 * sin(PI * minf(1.0,age / 0.26))
+		else:
+			obstacle.position.z += RUN_SPEED * delta
 		if not bool(record.get("resolved", false)) and obstacle.position.z >= hero_body.position.z - 0.20:
 			record["resolved"] = true
 			var same_lane := absf(hero_body.position.x - obstacle.position.x) < 0.92
@@ -575,7 +636,11 @@ func _resolve_panel_gate(record: Dictionary) -> void:
 	var panels: Array = record.get("meshes", [])
 	var capture := panel_capture_efficiency(panels[selected_lane] as Node3D) if selected_lane < panels.size() else 0.0
 	if selected_lane >= 0 and selected_lane < panels.size():
-		struck_panel = (panels[selected_lane] as Node3D).global_position + Vector3.UP * 0.75
+		var surface := panels[selected_lane] as Node3D
+		struck_panel = Vector3(surface.global_position.x, 0.08, surface.global_position.z)
+		var normal := (surface.global_basis.orthonormalized() * PANEL_SURFACE_NORMAL).normalized()
+		reflected = struck_panel + sun.global_position.direction_to(struck_panel).bounce(normal) * 1.8
+		hero.rig.mood = 1.0 if capture >= 0.95 else -1.0
 		_tint_model(panels[selected_lane] as Node3D, correct_material if selected_lane == correct_lane else wrong_material)
 	if capture >= 0.95:
 		if not lane_choice_made:
@@ -616,7 +681,7 @@ func _update_panel_guides() -> void:
 	var runner_z := hero_body.position.z if is_instance_valid(hero_body) else PLAYER_Z
 	for record in panel_gates:
 		var gate := record.get("node") as Node3D
-		if is_instance_valid(gate) and not bool(record.get("resolved", false)) and gate.position.z < runner_z - 0.2 and gate.position.z > nearest_z:
+		if is_instance_valid(gate) and not bool(record.get("resolved", false)) and gate.position.z < runner_z - 1.55 and gate.position.z > nearest_z:
 			nearest = gate
 			nearest_z = gate.position.z
 	for record in panel_gates:
@@ -694,6 +759,12 @@ func _material(color: Color, glowing: bool) -> StandardMaterial3D:
 
 func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Vector2, t: float, alpha: float, _amount: float) -> void:
 	var tint := Color(1.0, 1.0, 1.0, alpha)
+	if kind == &"dust":
+		for i in 9:
+			var d := (-1.0 if i%2 else 1.0) * (7.0 + t * (11+i*3))
+			var p := _from.lerp(_to,t) + Vector2(d,-sin(PI*t)*(4+i%4*2))
+			action_fx.draw_circle(p,(1.6 + i%3) * (1.0+t),Color("ecd7ae",alpha*_amount*0.63*(1.0-t)))
+		return
 	if kind == &"sun_shift":
 		var previous := (sun_position_index - 1 + SUN_POSITIONS.size()) % SUN_POSITIONS.size()
 		var a := action_fx.project(SUN_POSITIONS[previous])
@@ -704,7 +775,9 @@ func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Ve
 			action_fx.stroke([b - direction * length, b - direction * 3], Color("ffd172") * tint, 3.5)
 		return
 	var panel := action_fx.project(struck_panel)
-	if kind == &"capture": action_fx.plume(panel,t,Color("fff17c") * tint,&"spark")
+	if kind == &"capture":
+		var glint := panel.direction_to(action_fx.project(reflected))
+		action_fx.stroke([panel + glint*3.0, panel + glint*22.0*(1.0-t)],Color("ffeda8") * tint,1.6)
 	if kind == &"impact":
 		var radius := (9.0 + 25.0 * t)
 		for i in range(5):
@@ -723,16 +796,16 @@ func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Ve
 		if tail > 0.0:
 			action_fx.stroke([panel + offset + ray * (8.0 + 100.0 * tail), panel + offset + ray * (3.0 + 77.0 * head)], gold, 3.0)
 	if kind == &"glance":
-		var direction := Vector2(0.88 if ray.x < 0 else -0.88, -0.48)
+		var direction := panel.direction_to(action_fx.project(reflected))
 		var p := panel + direction * (12.0 + t * 35.0)
 		action_fx.stroke([p - direction * 22.0, p], Color("ff986d") * tint, 4.2)
 		return
-	var radius := (10.0 + 32.0 * ease(t, 0.4))
+	var radius := (12.0 + 15.0 * ease(t, 0.4))
 	for i in range(8):
-		var v := Vector2.from_angle(TAU * i / 8.0)
+		var v := Vector2.from_angle(TAU * i / 8.0) * Vector2(1.0,0.42)
 		action_fx.stroke([panel + v * radius, panel + v * (radius + (1.0 - t) * 14.0)], gold, 2.8)
-	var receiver := action_fx.project(hero_body.global_position + Vector3.UP * 0.95)
-	var peak := panel.lerp(receiver, 0.5) + Vector2(28, -72)
+	var receiver := action_fx.project(hero_body.global_position + Vector3.UP * 0.32)
+	var peak := panel.lerp(receiver, 0.5) + Vector2(41, -16)
 	for i in range(3):
 		var u := clampf(t * 1.65 - 0.22 - 0.115 * i, 0, 1)
 		if u > 0 and u < 1:

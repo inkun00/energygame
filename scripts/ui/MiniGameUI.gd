@@ -478,6 +478,9 @@ func _process(delta: float) -> void:
 			if practice_completed_at < 0.0:
 				practice_completed_at = practice_elapsed
 				_set_arcades_running(false)
+				# The touch strip collapses at completion, resizing the viewport.
+				# Keep drawing the two-second result without accepting input.
+				practice_arcade.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 			goal_label.add_theme_color_override("font_color", UI.SUCCESS)
 			feedback_label.text = "연습 완료! 잠시 후 게임 안내로 돌아가요."
 			if practice_elapsed - practice_completed_at >= 2.0:

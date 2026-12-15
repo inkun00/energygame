@@ -54,15 +54,22 @@ var water: MeshInstance3D
 var water_mesh: BoxMesh
 var rain_streaks: Array[MeshInstance3D] = []
 var head_marker: MeshInstance3D
+var grips: Array[MeshInstance3D] = []
+var spray: Array[MeshInstance3D] = []
+var current := preload("res://scripts/minigames/HydroCurrent.gd").new()
+var pending_energy: Array[Vector3] = []
+var delivered_mw := 0.0
+var runoff_time := 0.0
+var gate_opening := [0.0,0.0,0.0]
+var settling := 0.0
+var current_grip := -1
 var gate_doors: Array[MeshInstance3D] = []
 var gate_labels: Array[Label3D] = []
 var lever_lights: Array[MeshInstance3D] = []
 var gate_lever_pivots: Array[Node3D] = []
 var active_channels: Array[MeshInstance3D] = []
-var channel_pulses: Array = []
 var turbine: Node3D
 var turbine_speed := 0.0
-var water_pulse_phase := 0.0
 var electric_pulse_phase := 0.0
 var generator_light: MeshInstance3D
 var city_light: MeshInstance3D
@@ -173,7 +180,11 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	visual_time = 0.0
 	turbine.rotation.z = 0.0
 	turbine_speed = 0.0
-	water_pulse_phase = 0.0
+	current.reset()
+	pending_energy.clear()
+	delivered_mw = 0.0
+	runoff_time = 0.0
+	gate_opening.fill(0.0)
 	electric_pulse_phase = 0.0
 	overflowed = false
 	jump_was_down = false
@@ -241,7 +252,26 @@ func get_practice_progress() -> Dictionary:
 	return {"reached_lever": practice_reached_lever, "opened_gate": practice_opened_gate, "generated_power": practice_generated_power, "closed_gate": practice_closed_gate, "complete": step == 4, "step": step, "hint": hints[step]}
 
 func finalize_generation_score() -> void:
+	_release_energy(0.0,true)
 	_flush_generation_score()
+
+# Credit the identical per-step energy only when the jet arrives. A ranked
+# deadline settles energy already admitted, never a future amount.
+func _release_energy(dt: float, settle := false) -> void:
+	# Each parcel stores arrival, total kWh and fraction delivered. Integrate
+	# a unit-area 120 ms pulse, so the meter and counter use the same water.
+	var delivered := 0.0
+	for i in range(pending_energy.size()-1,-1,-1):
+		var parcel := pending_energy[i]
+		var fraction := 1.0 if settle else smoothstep(0.0,0.12,elapsed+runoff_time-parcel.x)
+		delivered += parcel.y * (fraction - parcel.z)
+		if fraction >= 1.0:
+			pending_energy.remove_at(i)
+		else:
+			pending_energy[i].z = fraction
+	generated_kwh += delivered
+	delivered_mw = delivered * 3.6 / dt if dt > 0 else 0.0
+	if practice_mode and delivered > 0.0: practice_generated_power = true
 
 static func head_for_level(level: float) -> float:
 	# 화면의 수면과 공통 터빈 출구의 높이 차이를 1 게임 단위 = 10m로 환산합니다.
@@ -330,12 +360,20 @@ func _build_dam() -> void:
 	water.mesh = water_mesh
 	water.material_override = _material(Color("3f9bdfbd"), true)
 	world.add_child(water)
+	water.hide()
+	for j in 9:
+		_box("Gauge",Vector3(-10.83,0.8+j*0.54,1.51),Vector3(0.4 if j%2 == 0 else 0.22,0.039,0.054),Color("fff8df"),true)
+	for j in 4:
+		VISUAL_STYLE.place_prop(world,preload("res://assets/models/village/broadleaf_sage.glb"),Vector3(5.2+j*1.9,-0.09,-3.25),Vector3.ONE*(0.48+0.12*(j%2)))
+	VISUAL_STYLE.shade(world,Vector3(4.8,0.13,1.12),Vector2(2.6,1.52))
+	for column in [6.45,7.6,8.8]:
+		_box("Riverbank", Vector3(column,0.16,-0.13),Vector3(1.3,0.42,1.61),Color("728b81"))
 	for rain_index in range(24):
 		var rain_x := -10.4 + float(rain_index % 12) * 0.76
 		var rain_y := 5.55 + float(rain_index / 12) * 0.42
 		rain_streaks.append(_box("RainDrop%d" % rain_index, Vector3(rain_x, rain_y, 1.65), Vector3(0.035, 0.31, 0.035), Color("d1f2ffba"), true))
 	_box("OverflowLine", Vector3(-6.2, 5.72, 1.0), Vector3(9.6, 0.09, 0.18), Color("fb7471"), true)
-	_box("Tailwater", Vector3(7.2, 0.02, -0.2), Vector3(10.0, 0.18, 3.3), Color("4b9bd2"))
+	_box("Tailwater", Vector3(7.2, 0.02, 0.83), Vector3(10.0, 0.18, 2.1), Color("2f9dab"))
 	for gate_index in range(3):
 		var gate_y := GATE_Y[gate_index]
 		var door := _box("GateDoor%d" % gate_index, Vector3(-0.92, gate_y, 0.78), Vector3(0.30, 0.55, 0.65), Color("e9ad70"))
@@ -352,30 +390,24 @@ func _build_dam() -> void:
 		gate_label.no_depth_test = true
 		world.add_child(gate_label)
 		gate_labels.append(gate_label)
-		var start := Vector3(-0.65, gate_y, 0.45)
-		var finish := Vector3(4.65, TAILWATER_Y, 0.45)
-		_sloped_channel("Penstock%d" % gate_index, start, finish, 0.24, Color("758e98"))
-		var active_channel := _sloped_channel("FlowingWater%d" % gate_index, start + Vector3(0, 0, 0.18), finish + Vector3(0, 0, 0.18), 0.15, Color("5be3ff"), true)
-		active_channels.append(active_channel)
-		var pulses: Array[MeshInstance3D] = []
-		for pulse_index in range(4):
-			pulses.append(_sphere("WaterPulse%d_%d" % [gate_index, pulse_index], start, 0.15, Color("c1f8ff"), true))
-		channel_pulses.append(pulses)
 		var left_x := PLATFORM_LEFT[gate_index]
 		var right_x := PLATFORM_RIGHT[gate_index]
 		_box("ServicePlatform%d" % gate_index, Vector3((left_x + right_x) * 0.5, gate_y - 0.25, 1.45), Vector3(right_x - left_x, 0.12, 0.85), Color("dfc48a"))
 		_box("PlatformRim%d" % gate_index, Vector3((left_x + right_x) * 0.5, gate_y - 0.19, 1.04), Vector3(right_x - left_x, 0.04, 0.08), Color("fff0bd"), true)
 		var valve := VISUAL_STYLE.place_prop(world, SLUICE_MECHANISM, Vector3(LEVER_X[gate_index], gate_y - 0.15, 1.15), Vector3(0.62, 0.81, 0.45))
+		var lever := _box("PullBar",Vector3(LEVER_X[gate_index],gate_y+0.55,1.52),Vector3(1.35,0.095,0.083),Color("ffba50"))
+		grips.append(lever)
+		_box("Stem",Vector3(LEVER_X[gate_index],gate_y+0.43,1.4),Vector3(0.081,0.28,0.24),Color("345771"))
 		gate_lever_pivots.append(valve.find_child("Handwheel", true, false) as Node3D)
 		lever_lights.append(_sphere("LeverBeacon%d" % gate_index, Vector3(LEVER_X[gate_index], gate_y + 0.73, 1.15), 0.11, Color("ffe173"), true))
 		if gate_index < 2:
 			var jump_hint := Label3D.new()
-			jump_hint.position = Vector3(2.4, gate_y + 0.20, 1.75)
+			jump_hint.position = Vector3(1.78 if gate_index == 0 else 2.05, gate_y + 0.53, 1.92)
 			jump_hint.text = MINIGAME_INPUT.hint("hydro_gate", "W 점프 ↑")
-			jump_hint.font_size = 40
+			jump_hint.font_size = 34
 			jump_hint.pixel_size = 0.006
 			jump_hint.outline_size = 7
-			jump_hint.no_depth_test = true
+			jump_hint.no_depth_test = false
 			world.add_child(jump_hint)
 	# The runner and shaft share one axle. Its far end enters the generator.
 	var axle_mount := Node3D.new()
@@ -385,6 +417,9 @@ func _build_dam() -> void:
 	turbine = RUNNER_MODEL.instantiate()
 	turbine.name = "WaterTurbine"
 	axle_mount.add_child(turbine)
+	current.build(world,GATE_Y,axle_mount)
+	active_channels = current.jets
+	spray = current.mist
 	VISUAL_STYLE.place_prop(world, GENERATOR_HOUSING, Vector3(6.45, 0.39, 0.24), Vector3(1.24, 1.23, 1.10))
 	generator_light = _sphere("GeneratorPower", Vector3(6.45, 1.8, 0.55), 0.28, Color("ffe872"), true)
 	# Keep the entire turbine → generator → city chain inside laptop viewports.
@@ -394,9 +429,9 @@ func _build_dam() -> void:
 	city_window_material = _material(Color("ffe58b"), true)
 	city_window_dark_material = _material(Color("516171"), false)
 	for house_x in [7.6, 8.8]:
-		VISUAL_STYLE.place_prop(world, CITY_HOME, Vector3(house_x, 0, -0.3), Vector3(0.44, 0.60, 0.44))
+		VISUAL_STYLE.place_prop(world, CITY_HOME, Vector3(house_x, 0.37, -0.3), Vector3(0.44, 0.60, 0.44))
 		for floor_index in range(2):
-			var window := _box("CityWindow", Vector3(house_x, 0.45 + floor_index * 0.58, 0.23), Vector3(0.64, 0.24, 0.04), Color("516171"))
+			var window := _box("CityWindow", Vector3(house_x, 0.82 + floor_index * 0.58, 0.23), Vector3(0.64, 0.24, 0.04), Color("516171"))
 			city_windows.append(window)
 	city_light = _sphere("CityLight", Vector3(8.2, 1.8, 0.75), 0.33, Color("ffe872"), true)
 	var city_label := Label3D.new()
@@ -428,6 +463,13 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.SIDE)
 	hero.position = Vector3(hero_x, hero_y, 1.8)
 	hero.scale = Vector3.ONE * 2.1
+	hero.use_arcade_rig()
+	settling = 0.0
+	current_grip = -1
+	_show_generation(0.0)
+	for i in gate_doors.size():
+		gate_doors[i].position.y = GATE_Y[i]
+	if not action_fx.reduced: viewport.get_node("ArcadeHorizon").get_child(0).breeze = 11.0
 	if hero.shadow_mesh:
 		hero.shadow_mesh.visible = true
 	hero.call("_set_avatar_animation_state", false)
@@ -521,6 +563,7 @@ func _advance_hero(delta: float, move_axis: float, jump_pressed: bool) -> void:
 			if hero_x >= PLATFORM_LEFT[floor_index] and hero_x <= PLATFORM_RIGHT[floor_index] and previous_y >= landing_y and hero_y <= landing_y:
 				hero_y = landing_y
 				hero_velocity_y = 0.0
+				settling = 0.20
 				hero_floor_index = floor_index
 				break
 	if hero_y < platform_height(0) - 1.6:
@@ -556,6 +599,7 @@ func _tap_selected_gate() -> void:
 		notice = "%s 수문에는 아직 물이 닿지 않아요." % GATE_NAMES[selected_gate]
 		notice_remaining = 1.2
 		return
+	current_grip = selected_gate
 	charge = minf(1.0, charge + CHARGE_PER_TAP)
 	tap_age = 0.0
 	if charge >= 1.0:
@@ -564,6 +608,7 @@ func _tap_selected_gate() -> void:
 
 func _open_selected_gate() -> void:
 	open_gate = selected_gate
+	if hero: hero.rig.mood = 1.0
 	if practice_mode:
 		practice_opened_gate = true
 	last_open_level = water_level
@@ -574,7 +619,7 @@ func _open_selected_gate() -> void:
 	cue_gate = open_gate
 	if power > 0.0:
 		action_fx.play_cue(&"release", 1.22)
-	notice = "%s 수문 개방! 낙차 %dm의 물이 터빈을 돌려 %.1f MW 발전" % [GATE_NAMES[open_gate], roundi(head_for_level(water_level)), power]
+	notice = "%s 수문 개방! 낙차 %dm · 물이 터빈에 닿으면 약 %.1f MW" % [GATE_NAMES[open_gate], roundi(head_for_level(water_level)), power]
 	notice_remaining = 1.6
 	# Opening when water is high enough records a useful water-management choice.
 	arcade_event.emit(0, true, notice, water_level >= 70.0 and power > 0.0)
@@ -587,6 +632,9 @@ func _close_open_gate(manual: bool) -> void:
 			notice_remaining = 1.2
 		return
 	var closed_gate := open_gate
+	if manual:
+		current_grip = closed_gate
+		tap_age = 0.0
 	cue_gate = closed_gate
 	action_fx.play_cue(&"close", 0.95)
 	if practice_mode and manual and practice_generated_power:
@@ -611,9 +659,9 @@ func _advance_simulation(delta: float) -> void:
 	var gained_kwh := power * 1000.0 * delta / 3600.0
 	if open_gate >= 0:
 		highest_open_level = maxf(highest_open_level, water_level)
-	generated_kwh += gained_kwh
-	if practice_mode and gained_kwh > 0.0:
-		practice_generated_power = true
+	if gained_kwh > 0.0:
+		var arrival := elapsed + 1.0 / (6.0 + 6.0*clampf(sqrt(19.62*head_for_level(water_level))/29.0,0.18,1.2))
+		pending_energy.append(Vector3(arrival,gained_kwh,0.0))
 	water_level += (inflow - flow * DRAIN_PER_FLOW) * delta
 	if water_level < 78.0:
 		flood_warned = false
@@ -621,6 +669,7 @@ func _advance_simulation(delta: float) -> void:
 		flood_warned = true
 		action_fx.play_cue(&"high_water", 1.25)
 	elapsed += delta
+	_release_energy(delta)
 	if open_gate >= 0 and water_level <= GATE_LEVELS[open_gate] + 1.0:
 		_close_open_gate(false)
 	score_elapsed += delta
@@ -636,6 +685,7 @@ func _advance_simulation(delta: float) -> void:
 func _overflow() -> void:
 	if overflowed:
 		return
+	_release_energy(0.0,true)
 	_flush_generation_score()
 	water_level = 100.0
 	overflowed = true
@@ -659,9 +709,17 @@ func _flush_generation_score() -> void:
 
 func _animate_world(delta: float) -> void:
 	action_fx.advance(delta)
+	if not running and practice_mode:
+		runoff_time += delta
+		_release_energy(delta)
+		energy_label.text = "생산  %.1f kWh" % generated_kwh
 	for i in range(gate_doors.size()):
 		var raised := i == open_gate
 		gate_doors[i].position.y = move_toward(gate_doors[i].position.y, GATE_Y[i] + (0.66 if raised else 0.0), delta * 2.9)
+		var open_fraction := clampf((gate_doors[i].position.y-GATE_Y[i])/0.66,0.0,1.0)
+		gate_opening[i] = open_fraction
+		var pushing := sin(PI*clampf(tap_age/0.34,0,1)) if i == current_grip else 0.0
+		grips[i].position.y = GATE_Y[i]+0.55-0.10*pushing
 		var lever_angle := -0.68 if raised else (0.20 + 0.46 * charge if selected_gate == i else 0.20)
 		gate_lever_pivots[i].rotation.y = lerp_angle(gate_lever_pivots[i].rotation.y, lever_angle * 3.0, 1.0 - exp(-delta * 14.0))
 	var rain_rate := inflow_for_time(elapsed, rain_seed)
@@ -689,26 +747,53 @@ func _animate_world(delta: float) -> void:
 			var surface_y := platform_height(contact_floor)
 			VISUAL_STYLE.update_contact_shadow(hero, surface_y, hero_y - surface_y)
 		hero.present_arcade_step(dx)
-	var flow := flow_for_gate(water_level, open_gate)
-	var target_speed := flow * 0.12
+		settling = maxf(0.0,settling-delta)
+		hero.rig.bend = 0.65*sin(PI*settling/0.2)+0.40*smoothstep(6.0,8.0,hero_velocity_y)
+		var engaging := selected_gate >= 0 and selected_gate == current_grip and tap_age < 0.36
+		hero.rig.reach_weight = move_toward(hero.rig.reach_weight,1.0 if engaging else 0.0,delta*9.0)
+		if engaging:
+			var handle := grips[selected_gate]
+			var sign_x := 1.0 if hero_x <= handle.position.x else -1.0
+			hero.rig.facing = sign_x * 2.97
+			hero.rig.reach = Vector3(hero_x + sign_x*hero.rig.half_width,handle.position.y,handle.position.z)
+		elif hero.rig.reach_weight == 0:
+			hero.rig.facing = INF
+	var outlet := open_gate if open_gate >= 0 else cue_gate
+	var head := head_for_level(water_level)
+	current.advance(delta,open_gate,gate_opening,flow_for_gate(water_level,outlet),head,power_for_gate(water_level,outlet),action_fx.reduced)
+	current.surface(water_mesh.size.y,RESERVOIR_BOTTOM,GATE_Y[outlet],action_fx.reduced)
+	if elapsed > 0.0: current.energy = delivered_mw
+	_show_generation(current.energy)
+	var flow: float = current.discharge
+	var target_speed := flow * 0.12 * sqrt(head/42.0)
 	var acceleration := 7.0 if flow > 0.0 else 11.0
 	var ramp_time := minf(delta, absf(target_speed - turbine_speed) / acceleration)
 	var next_speed := move_toward(turbine_speed, target_speed, acceleration * delta)
-	turbine.rotate_z((turbine_speed + next_speed) * 0.5 * ramp_time + next_speed * (delta - ramp_time))
+	var angle := (turbine_speed + next_speed) * 0.5 * ramp_time + next_speed * (delta - ramp_time)
+	turbine.rotate_z(-angle)
 	turbine_speed = next_speed
 	if flow <= 0.0:
 		return
 	generator_light.scale = Vector3.ONE * (0.85 + 0.18 * sin(visual_time * 10.0))
-	var flow_speed := 0.65 + clampf(flow / 50.0, 0.0, 1.0) * 1.1
-	water_pulse_phase = fposmod(water_pulse_phase + delta * flow_speed, 1.0)
 	electric_pulse_phase = fposmod(electric_pulse_phase + delta * (0.55 + visual_power_fraction * 1.2), 1.0)
-	for pulse_index in range((channel_pulses[open_gate] as Array).size()):
-		var pulse := channel_pulses[open_gate][pulse_index] as MeshInstance3D
-		var progress := fposmod(water_pulse_phase + float(pulse_index) * 0.25, 1.0)
-		pulse.position = Vector3(-0.65, GATE_Y[open_gate], 0.8).lerp(Vector3(4.65, TAILWATER_Y, 0.8), progress)
 	for pulse_index in range(electric_pulses.size()):
 		var progress := fposmod(electric_pulse_phase + float(pulse_index) * 0.25, 1.0)
 		electric_pulses[pulse_index].position = Vector3(6.45, 2.0, 0.65).lerp(Vector3(8.8, 2.0, 0.65), progress)
+
+func _show_generation(power: float) -> void:
+	visual_power_fraction = clampf(power / 16.0,0.0,1.0)
+	var generating := power >= 0.05
+	generator_light.visible = generating
+	city_light.visible = generating
+	power_line.visible = generating
+	city_light.scale = Vector3.ONE * lerpf(0.55,1.0,visual_power_fraction)
+	city_window_material.emission_energy_multiplier = lerpf(0.15,0.85,visual_power_fraction)
+	for window in city_windows:
+		window.material_override = city_window_material if generating else city_window_dark_material
+	for pulse in electric_pulses:
+		pulse.visible = generating
+		pulse.scale = Vector3.ONE * lerpf(0.5,1.0,visual_power_fraction)
+	output_label.text = "발전  %.1f MW" % power
 
 func _update_visuals() -> void:
 	if not is_instance_valid(water):
@@ -718,7 +803,7 @@ func _update_visuals() -> void:
 	water.position = Vector3(-6.3, RESERVOIR_BOTTOM + water_height * 0.5, 0.1)
 	head_marker.position.y = (RESERVOIR_BOTTOM + water_height + TAILWATER_Y) * 0.5
 	(head_marker.mesh as BoxMesh).size.y = maxf(0.1, RESERVOIR_BOTTOM + water_height - TAILWATER_Y)
-	var current_power := power_for_gate(water_level, open_gate)
+	current.surface(water_height,RESERVOIR_BOTTOM,GATE_Y[cue_gate],action_fx.reduced)
 	for gate_index in range(3):
 		var submerged := water_level > GATE_LEVELS[gate_index] + 1.0
 		var opened := open_gate == gate_index
@@ -726,29 +811,10 @@ func _update_visuals() -> void:
 		gate_labels[gate_index].text = "%s · %s · %s" % [GATE_NAMES[gate_index], ["작은 수로", "중간 수로", "큰 수로"][gate_index], "열림" if opened else ("물 닿음" if submerged else "마름")]
 		gate_labels[gate_index].modulate = Color("85ffcf") if opened else (Color("ffe696") if gate_index == selected_gate else Color("d6e6e9"))
 		lever_lights[gate_index].material_override = gate_open_material if opened else (gate_selected_material if gate_index == selected_gate else gate_closed_material)
-		active_channels[gate_index].visible = opened and current_power > 0.0
-		for pulse in channel_pulses[gate_index]:
-			(pulse as MeshInstance3D).visible = opened and current_power > 0.0
-	# Blue water reaches the turbine, its shaft drives the generator, and yellow
-	# electricity travels to real windows. The same hydraulic power drives every
-	# downstream cue; an open but dry gate must never light the city.
-	visual_power_fraction = clampf(current_power / 16.0, 0.0, 1.0)
-	var generating := current_power > 0.0
-	generator_light.visible = generating
-	city_light.visible = generating
-	power_line.visible = generating
-	city_light.scale = Vector3.ONE * lerpf(0.55, 1.0, visual_power_fraction)
-	city_window_material.emission_energy_multiplier = lerpf(0.15, 0.85, visual_power_fraction)
-	for window in city_windows:
-		window.material_override = city_window_material if generating else city_window_dark_material
-	for pulse in electric_pulses:
-		pulse.visible = generating
-		pulse.scale = Vector3.ONE * lerpf(0.5, 1.0, visual_power_fraction)
 	level_label.text = "물 높이 %d%%  %s" % [roundi(water_level), "넘침 위험!" if water_level >= 86.0 else ("↓ 방류 중" if open_gate >= 0 else "↑ 물 모으기")]
 	level_label.add_theme_color_override("font_color", Color("ff8675") if water_level >= 86.0 else Color("fff0b4"))
 	energy_label.text = "생산  %.1f kWh" % generated_kwh
 	head_label.text = "낙차  %dm" % roundi(head_for_level(water_level))
-	output_label.text = "발전  %.1f MW" % current_power
 	if selected_gate >= 0:
 		choice_label.text = "%s · %s" % [GATE_NAMES[selected_gate], MINIGAME_INPUT.hint("hydro_gate", "E 닫기") if open_gate == selected_gate else MINIGAME_INPUT.hint("hydro_gate", "Space ×3 열기")]
 	else:
@@ -829,12 +895,6 @@ func _box(node_name: String, where: Vector3, dimensions: Vector3, color: Color, 
 	(parent if parent != null else world).add_child(instance)
 	return instance
 
-func _sloped_channel(node_name: String, start: Vector3, finish: Vector3, thickness: float, color: Color, glowing: bool = false) -> MeshInstance3D:
-	var direction := finish - start
-	var channel := _box(node_name, (start + finish) * 0.5, Vector3(direction.length(), thickness, thickness), color, glowing)
-	channel.rotation.z = atan2(direction.y, direction.x)
-	return channel
-
 func _sphere(node_name: String, where: Vector3, radius: float, color: Color, glowing: bool = false, parent: Node3D = null) -> MeshInstance3D:
 	var mesh := SphereMesh.new()
 	mesh.radius = radius
@@ -875,9 +935,7 @@ func _bar_style(color: Color) -> StyleBoxFlat:
 func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Vector2, t: float, alpha: float, _amount: float) -> void:
 	var tint := Color(1.0, 1.0, 1.0, alpha)
 	var gate := action_fx.project(Vector3(-0.65, GATE_Y[cue_gate], 0.86))
-	var runner := action_fx.project(turbine.global_position)
-	if kind == &"release": action_fx.plume(runner,clampf((t-0.24)*1.32,0,1),Color("a5f4ff") * tint,&"spray")
-	var aqua := Color("66e6fa") * tint
+	if kind == &"release": return
 	var foam := Color("e1fff3") * tint
 	if kind != &"release":
 		var y := RESERVOIR_BOTTOM + RESERVOIR_HEIGHT * clampf(water_level / 100.0, 0, 1)
@@ -896,24 +954,3 @@ func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Ve
 				var jaw := gate + Vector2(i * lerpf(20.0, 3.0, smoothstep(0.0, 0.5, t)), 0)
 				action_fx.stroke([jaw + Vector2.UP * 7, jaw + Vector2.DOWN * 7], foam, 4.5)
 		return
-	# Follow the actual penstock. The head reaches the runner first, then
-	# separates into individual drops. No water appears in a dry channel.
-	var head := clampf(t * 1.85, 0.0, 1.0)
-	var tail := clampf((t - 0.23) * 1.8, 0.0, 1.0)
-	var normal := gate.direction_to(runner).orthogonal()
-	if tail < head:
-		var crest := PackedVector2Array()
-		for i in range(13):
-			var f := i / 12.0
-			var u := lerpf(tail, head, f)
-			crest.append(gate.lerp(runner, u) + normal * sin(PI * f) * sin(f * TAU + t * 7.0) * 3)
-		action_fx.stroke(crest, aqua, 7.2)
-		action_fx.stroke([crest[9], crest[12]], foam, 3.7)
-	if t > 0.38:
-		var splash := clampf((t - 0.38) / 0.62, 0, 1)
-		for i in range(7):
-			var angle := lerpf(-2.7, -0.43, i / 6.0)
-			var velocity := Vector2.from_angle(angle) * (40.0 + 9.0 * (i % 3))
-			var drop := runner + velocity * splash + Vector2.DOWN * 38 * splash * splash
-			var tangent := (velocity + Vector2.DOWN * 76 * splash).normalized()
-			action_fx.stroke([drop - tangent * 4, drop + tangent * 3], foam if i % 2 == 0 else aqua, 2.7)

@@ -38,6 +38,75 @@ static func place_prop(parent: Node3D, scene: PackedScene, ground: Vector3, size
 	prepare_imported(prop)
 	return prop
 
+## Grounded penumbra for fixed props, without extra shadow-map passes.
+static var shade_material: StandardMaterial3D
+
+static func shade(parent: Node3D, at: Vector3, size: Vector2) -> MeshInstance3D:
+	if not shade_material:
+		var ramp := Gradient.new()
+		ramp.offsets = PackedFloat32Array([0.0, 0.54, 1.0])
+		ramp.colors = PackedColorArray([Color("102d4085"), Color("10273954"), Color("12273500")])
+		var tex := GradientTexture2D.new()
+		tex.gradient = ramp
+		tex.fill = GradientTexture2D.FILL_RADIAL
+		tex.fill_from = Vector2(0.5,0.5)
+		tex.fill_to = Vector2(0.5,0)
+		tex.width = 96
+		tex.height = 96
+		shade_material = StandardMaterial3D.new()
+		shade_material.albedo_texture = tex
+		shade_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		shade_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var shadow := MeshInstance3D.new()
+	shadow.name = "Penumbra"
+	var plane := PlaneMesh.new()
+	plane.size = size
+	shadow.mesh = plane
+	shadow.material_override = shade_material
+	shadow.position = at
+	parent.add_child(shadow)
+	return shadow
+
+static func block(parent: Node3D, at: Vector3, dimensions: Vector3, paint: Color, lit := false) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = dimensions
+	instance.mesh = box
+	instance.position = at
+	instance.material_override = material(paint, lit)
+	parent.add_child(instance)
+	return instance
+
+static func console(world: Node3D, hero: Node3D) -> Node3D:
+	var desk := Node3D.new()
+	world.add_child(desk)
+	var unit := hero.scale.x
+	desk.position = hero.position + Vector3(0.205,0.243,-0.065) * unit
+	desk.scale = Vector3.ONE * unit
+	desk.rotation.y = -0.70
+	block(desk, Vector3(0,-0.138,0),Vector3(0.23,0.25,0.11),Color("224663"))
+	var face := block(desk,Vector3.ZERO,Vector3(0.54,0.068,0.21),Color("385e70"))
+	face.rotation.x = 0.27
+	for i in range(5):
+		var x: float = [-0.116,0.069,0.133,0.197,-0.016][i]
+		block(desk,Vector3(x,0.043,0.043),Vector3(0.054,0.025,0.058),Color("87e2e2") if i < 4 else Color("ffbc56"),true)
+	hero.use_arcade_rig()
+	hero.rig.controls = desk
+	return desk
+
+static func operate(hero: Node3D, desk: Node3D, axis: float, delta: float, reduced: bool) -> void:
+	hero.present_operator(axis, delta, reduced)
+	hero.rig.facing = 1.92 + axis * 0.12
+	var active := not is_zero_approx(axis)
+	hero.rig.reach_weight = move_toward(hero.rig.reach_weight, 1.0 if active else 0.0, delta * 8.0)
+	hero.rig.pressure.x = move_toward(hero.rig.pressure.x,1.0 if axis > 0 else 0.0,delta*10.0)
+	hero.rig.pressure.y = move_toward(hero.rig.pressure.y,1.0 if axis < 0 else 0.0,delta*10.0)
+	hero.rig.lean = hero.rig.reach_weight * 0.20
+	for i in range(5):
+		var button := desk.get_child(2+i) as Node3D
+		var press: bool = active and hero.rig.pressure[0 if axis>0 else 1] > 0.82 and i == (4 if axis>0 else 0)
+		button.position.y = move_toward(button.position.y,0.036 if press else 0.043,delta*0.29)
+
 static func add_environment(world: Node3D, profile: String = "day") -> WorldEnvironment:
 	var node := WorldEnvironment.new()
 	node.name = "ArcadeEnvironment"
