@@ -236,7 +236,8 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.scale = Vector3.ONE * 2.15
 	hero.position = Vector3(0, 0.13, 1.7)
 	if hero.shadow_mesh:
-		hero.shadow_mesh.visible = false
+		hero.shadow_mesh.visible = true
+	VISUAL_STYLE.update_contact_shadow(hero, 0.13, 0.0)
 	hero.call("_set_avatar_animation_state", false)
 	VISUAL_STYLE.style_hero(hero)
 
@@ -294,8 +295,6 @@ func _process(delta: float) -> void:
 	supply_remaining = maxf(0.0, supply_remaining - delta)
 	if flash_remaining <= 0.0:
 		flash.color = Color.TRANSPARENT
-	if is_instance_valid(cargo_orb):
-		cargo_orb.position = Vector3(hero_x, 2.43 + sin(visual_time * 6.0) * 0.10, 1.72)
 	if is_instance_valid(sun):
 		sun.rotation.z += delta * 0.4
 	if not running:
@@ -315,6 +314,7 @@ func _process(delta: float) -> void:
 	var axis := float(int(MINIGAME_INPUT.is_pressed(KEY_D) or MINIGAME_INPUT.is_pressed(KEY_RIGHT)) - int(MINIGAME_INPUT.is_pressed(KEY_A) or MINIGAME_INPUT.is_pressed(KEY_LEFT)))
 	var previous_x := hero_x
 	hero_x = clampf(hero_x + axis * RUN_SPEED * delta, SOLAR_X, CITY_X)
+	cargo_orb.position = Vector3(hero_x, 2.43 + sin(visual_time * 6.0) * 0.10, 1.72)
 	if cargo != 0:
 		motion.trail(&"wake", Vector3(hero_x, 2.37, 1.72), 0.34, 0.33, cargo)
 	else:
@@ -326,11 +326,8 @@ func _process(delta: float) -> void:
 		_try_station_action()
 		hero_x = destination
 	if is_instance_valid(hero):
+		hero.present_arcade_step(hero_x - hero.position.x)
 		hero.position.x = hero_x
-		if hero.is_moving != (axis != 0.0):
-			hero.call("_set_avatar_animation_state", axis != 0.0)
-		if axis != 0.0 and hero.avatar_sprite:
-			hero.avatar_sprite.flip_h = axis < 0.0
 	if interaction_cooldown <= 0.0:
 		_try_station_action()
 	_update_visuals()

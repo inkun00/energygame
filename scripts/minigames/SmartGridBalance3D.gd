@@ -51,7 +51,6 @@ var phase_index := 0
 var phase_scored := false
 var phase_adjusted := false
 var balance_combo := 0
-var hero_adjusting := false
 var visual_time := 0.0
 var danger_band := 0
 var city_recovery_time := 2.0
@@ -426,11 +425,7 @@ func _process(delta: float) -> void:
 	var demand_blend := 1.0 - exp(-delta * 1.15)
 	demand = lerpf(demand, demand_target, demand_blend)
 	if is_instance_valid(hero):
-		hero.position.x = lerpf(hero.position.x, input_direction * 0.72, clampf(delta * 7.0, 0.0, 1.0))
-		var adjusting := not is_zero_approx(input_direction)
-		if adjusting != hero_adjusting:
-			hero_adjusting = adjusting
-			hero.call("_set_avatar_animation_state", adjusting)
+		hero.present_operator(input_direction, delta, action_fx.reduced)
 
 	var difference := supply - demand
 	var balanced := absf(difference) <= BALANCE_TOLERANCE

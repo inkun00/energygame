@@ -49,6 +49,7 @@ enum ArcadePose { NONE, SIDE, RUNNER, CONTROL }
 var arcade_pose := ArcadePose.NONE
 var course_speed := 0.0
 var arcade_lift := 0.0
+var arcade_flight_phase := -1.0
 var peak_lift := 0.0
 var descending := false
 
@@ -438,7 +439,7 @@ func _set_avatar_animation_state(should_move: bool) -> void:
 	if board_animator:
 		is_moving = should_move
 		var clip_name := &"walk" if should_move else &"idle"
-		if (arcade_lift > 0.07 or (should_move and board_shortcut_jump)) and board_animator.has_animation(&"jump"):
+		if (arcade_flight_phase >= 0.0 or arcade_lift > 0.07 or (should_move and board_shortcut_jump)) and board_animator.has_animation(&"jump"):
 			clip_name = &"jump"
 		elif should_move and arcade_pose == ArcadePose.CONTROL and board_animator.has_animation(&"operate"):
 			clip_name = &"operate"
@@ -470,6 +471,32 @@ func _set_avatar_animation_state(should_move: bool) -> void:
 		avatar_sprite.vframes = 1
 		avatar_sprite.frame = 0
 
+## Use actual travel after walls and station limits, not the held key.
+func present_arcade_step(dx: float) -> void:
+	var moving := absf(dx) > 0.0001
+	if moving != is_moving:
+		_set_avatar_animation_state(moving)
+	if moving and avatar_sprite:
+		avatar_sprite.flip_h = dx < 0.0
+
+## Operators turn towards the control without sliding their feet.
+func present_operator(axis: float, delta: float, reduced: bool) -> void:
+	var operating := not is_zero_approx(axis)
+	if operating != is_moving:
+		_set_avatar_animation_state(operating)
+	var turn := axis * 0.32 if not reduced else 0.0
+	board_target_yaw = PI - turn
+	if board_model:
+		board_model.rotation.z = lerpf(board_model.rotation.z, turn * 0.19, 1.0 - exp(-12.0 * delta))
+
+## A jump can cross several platforms. Only the shadow follows the floor
+## below the runner. The pose follows the flight from takeoff to landing.
+func set_arcade_flight_phase(phase: float) -> void:
+	var transition := (phase >= 0.0) != (arcade_flight_phase >= 0.0)
+	arcade_flight_phase = phase
+	if transition:
+		_set_avatar_animation_state(is_moving)
+
 func set_arcade_lift(lift: float) -> void:
 	var was_airborne := arcade_lift > 0.07
 	if lift > 0.07:
@@ -499,6 +526,9 @@ func _advance_arcade_pose(delta: float) -> void:
 			var length := board_animator.current_animation_length
 			_set_board_motion_time(fposmod(board_pose_time + travel * length / maxf(0.01, stride), length))
 		&"jump":
+			if arcade_flight_phase >= 0.0:
+				_set_board_motion_time(board_animator.current_animation_length * lerpf(0.16, 0.88, arcade_flight_phase))
+				return
 			var fraction := 0.16 + 0.34 * clampf(arcade_lift / maxf(0.1, scale.y * 0.48), 0, 1)
 			if descending:
 				fraction = 0.88 - 0.38 * clampf(arcade_lift / maxf(peak_lift, 0.1), 0, 1)

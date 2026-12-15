@@ -673,7 +673,10 @@ func _animate_world(delta: float) -> void:
 		if drop.position.y < RESERVOIR_BOTTOM + water_level / 100.0 * RESERVOIR_HEIGHT:
 			drop.position.y = 6.05 + float(drop_index % 5) * 0.17
 	if is_instance_valid(hero):
+		var dx := hero_x - hero.position.x
 		hero.position = Vector3(hero_x, hero_y, 1.8)
+		var phase := clampf(0.5 - 0.5 * hero_velocity_y / HERO_JUMP_SPEED, 0.0, 1.0)
+		hero.set_arcade_flight_phase(phase if hero_floor_index < 0 else -1.0)
 		var contact_floor := hero_floor_index
 		if contact_floor < 0:
 			for candidate in range(2, -1, -1):
@@ -685,11 +688,7 @@ func _animate_world(delta: float) -> void:
 		if contact_floor >= 0:
 			var surface_y := platform_height(contact_floor)
 			VISUAL_STYLE.update_contact_shadow(hero, surface_y, hero_y - surface_y)
-		var moving := absf(hero_move_axis) > 0.01 or hero_floor_index < 0
-		if hero.is_moving != moving:
-			hero.call("_set_avatar_animation_state", moving)
-		if absf(hero_move_axis) > 0.01 and hero.avatar_sprite:
-			hero.avatar_sprite.flip_h = hero_move_axis < 0.0
+		hero.present_arcade_step(dx)
 	var flow := flow_for_gate(water_level, open_gate)
 	var target_speed := flow * 0.12
 	var acceleration := 7.0 if flow > 0.0 else 11.0

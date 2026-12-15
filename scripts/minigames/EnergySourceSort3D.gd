@@ -26,6 +26,8 @@ const SOURCES := [
 	{"name": "천연가스", "kind": 1, "shape": "gas", "reason": "천연가스는 생기는 데 아주 오래 걸려요. 쓰는 만큼 곧 다시 생기지 않아요."},
 ]
 const RUN_SPEED := 7.0
+const DROP_SECONDS := 0.47
+const BOUNCE_SECONDS := 0.29
 const DELIVERY_X := 4.25
 const CORRECT_POINTS := 90
 const WRONG_PENALTY := 30
@@ -43,6 +45,7 @@ var flight_rejected := false
 var carried_name: Label3D
 var hand_link: MeshInstance3D
 var carry_direction := 1.0
+var hand_side := 1.0
 var left_light: MeshInstance3D
 var right_light: MeshInstance3D
 var item_label: Label
@@ -87,6 +90,7 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	item_step = 0
 	hero_x = 0.0
 	carry_direction = 1.0
+	hand_side = 1.0
 	visual_time = 0.0
 	cooldown = 0.0
 	waiting_for_release = false
@@ -293,11 +297,14 @@ func _next_item() -> void:
 	_build_source_shape(str(current_source["shape"]))
 	_update_carried_source()
 
-func _update_carried_source() -> void:
+func _update_carried_source(delta: float = 0.0) -> void:
+	# Keep the parcel in front of the chest while changing hands.
+	hand_side = move_toward(hand_side, carry_direction, delta * 11.0)
+	var reach := 1.0 - hand_side * hand_side
 	# The same named parcel stays beside the hero's hand, not floating in a
 	# separate display lane. No extra texture or mesh is created during motion.
-	icon_anchor.position = Vector3(hero_x + carry_direction * 0.86, 0.98 + sin(visual_time * 5.0) * 0.025, 1.80)
-	hand_link.position = Vector3(hero_x + carry_direction * 0.47, 0.86, 1.86)
+	icon_anchor.position = Vector3(hero_x + hand_side * 0.86, 0.98 + sin(visual_time * 5.0) * 0.025, 1.80 + 0.40 * reach)
+	hand_link.position = Vector3(hero_x + hand_side * 0.47, 0.86, 1.86 + 0.22 * reach)
 	hand_link.visible = icon_anchor.visible
 
 func _build_source_shape(shape: String) -> void:
@@ -346,7 +353,6 @@ func _build_source_shape(shape: String) -> void:
 
 func _process(delta: float) -> void:
 	motion.advance(delta)
-	_animate_delivery(delta)
 	visual_time += delta
 	if is_instance_valid(hero):
 		VISUAL_STYLE.update_contact_shadow(hero, 0.10, 0.0)
@@ -368,6 +374,7 @@ func _process(delta: float) -> void:
 	if returning_to_center:
 		hint_label.text = "중앙으로 돌아가요 · 다음 물건을 살펴요"
 		var return_axis := -signf(hero_x)
+		carry_direction = return_axis
 		hero_x = move_toward(hero_x, 0.0, RUN_SPEED * delta)
 		if is_instance_valid(hero):
 			hero.position.x = hero_x
@@ -376,9 +383,11 @@ func _process(delta: float) -> void:
 				hero.avatar_sprite.flip_h = return_axis < 0.0
 		if is_zero_approx(hero_x):
 			returning_to_center = false
+			flying_source.hide()
 			icon_anchor.visible = true
 			item_label.text = "운반: %s" % current_source["name"]
-		_update_carried_source()
+		_update_carried_source(delta)
+		_animate_delivery(delta)
 		return
 	if cooldown > 0.0:
 		cooldown -= delta
@@ -391,7 +400,7 @@ func _process(delta: float) -> void:
 	if axis != 0.0:
 		carry_direction = signf(axis)
 		motion.trail(&"dispatch", Vector3(hero_x, 0.23, 1.72), 0.52, 0.31, carry_direction)
-	_update_carried_source()
+	_update_carried_source(delta)
 	if is_instance_valid(hero):
 		hero.position.x = hero_x
 		if hero.is_moving != (axis != 0.0):
@@ -407,7 +416,7 @@ func _deliver(bin_kind: int) -> void:
 	var bin_x := -4.65 if bin_kind == 0 else 4.65
 	flight_destination = Vector3(bin_x, 1.57, -0.54)
 	flight_origin = world.to_local(source_shape.global_position)
-	motion.mark(parcel_kind if correct else &"return", flight_origin, flight_destination, 0.94)
+	motion.mark(parcel_kind if correct else &"return", flight_origin, flight_destination, 2.0 * (DROP_SECONDS if correct else BOUNCE_SECONDS))
 	if not motion.reduced:
 		for old_shape in flying_source.get_children():
 			flying_source.remove_child(old_shape)
@@ -447,16 +456,16 @@ func _deliver(bin_kind: int) -> void:
 func _animate_delivery(delta: float) -> void:
 	if not flying_source.visible: return
 	flight_age += delta
-	var progress := minf(1.0, flight_age / 0.47)
-	if flight_rejected and flight_age > 0.47:
-		progress = 1.0 - minf(1.0, (flight_age - 0.47) / 0.13)
-		var hand := Vector3(hero_x + carry_direction * 0.86, 1.10, 2.0)
+	var progress := minf(1.0, flight_age / (BOUNCE_SECONDS if flight_rejected else DROP_SECONDS))
+	if flight_rejected and flight_age > BOUNCE_SECONDS:
+		progress = 1.0 - smoothstep(BOUNCE_SECONDS, DELIVERY_X / RUN_SPEED, flight_age)
+		var hand := world.to_local(source_shape.global_position)
 		flying_source.position = hand.lerp(flight_destination, progress)
 	else:
 		flying_source.position = flight_origin.lerp(flight_destination, progress)
 	flying_source.position.y += sin(progress * PI) * 0.63
 	flying_source.rotation.z = sin(progress * PI) * signf(flight_destination.x) * 0.20
-	if flight_age >= (0.60 if flight_rejected else 0.47): flying_source.hide()
+	if flight_age >= (DELIVERY_X / RUN_SPEED if flight_rejected else DROP_SECONDS): flying_source.hide()
 
 func _draw_parcel_motion(ink: MotionLayer, kind: StringName, a: Vector2, b: Vector2, t: float, alpha: float, amount: float) -> void:
 	if kind == &"dispatch":

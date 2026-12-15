@@ -197,7 +197,7 @@ func display_quiz(player_idx: int, quiz_data: Dictionary) -> void:
 	title_label.text = ("%s님의 문제 풀이" % player_name) if spectator_mode else "에코 에너지 퀴즈"
 	title_label.add_theme_color_override("font_color", UI.GOLD)
 	category_badge.text = "  %s  " % str(current_quiz.get("category", "에너지 상식"))
-	question_label.text = str(current_quiz.get("question", "문제를 불러오지 못했습니다. 다시 시도해 주세요."))
+	question_label.text = _format_question(str(current_quiz.get("question", "")))
 	_show_diagram(current_quiz.get("diagram", {}))
 	if question_label.text.strip_edges().is_empty():
 		question_label.text = "문제를 불러오지 못했습니다. 다시 시도해 주세요."
@@ -274,6 +274,32 @@ func _build_choice_buttons(disabled: bool) -> void:
 		choices[index].focus_previous = choices[posmod(index - 1, choices.size())].get_path()
 		choices[index].focus_neighbor_bottom = choices[index].focus_next
 		choices[index].focus_neighbor_top = choices[index].focus_previous
+
+
+## Keep Korean endings with their words. Prefer a sentence boundary between
+## the situation and the question, otherwise balance the two measured lines.
+func _format_question(prompt: String) -> String:
+	var font := question_label.get_theme_font("font")
+	var font_size := question_label.get_theme_font_size("font_size")
+	var width := question_label.size.x - 4.0
+	if width <= 0 or "\n" in prompt or font.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
+		return prompt
+	var best := prompt
+	var best_cost := INF
+	for i in prompt.length():
+		if prompt[i] != " ": continue
+		var first := prompt.left(i)
+		var second := prompt.substr(i + 1)
+		var a := font.get_string_size(first, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var b := font.get_string_size(second, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		if maxf(a, b) > width: continue
+		var cost := absf(a - b)
+		if first.ends_with(".") or first.ends_with("?"):
+			cost -= width * 0.4
+		if cost < best_cost:
+			best_cost = cost
+			best = first + "\n" + second
+	return best
 
 
 func _format_option_text(option: String, option_index: int) -> String:

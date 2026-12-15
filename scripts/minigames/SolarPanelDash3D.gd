@@ -523,6 +523,17 @@ func _update_course(delta: float) -> void:
 		if not bool(record.get("resolved", false)) and gate.position.z >= hero_body.position.z - 0.2:
 			record["resolved"] = true
 			_resolve_panel_gate(record)
+			record["passed_at"] = gate.position.z
+		if record.has("passed_at") and gate.visible:
+			# Fold each station around its own base after scoring. Scaling the
+			# entire gate would sweep the outside lanes through the runner.
+			var travel := gate.position.z - float(record["passed_at"])
+			var fold := 1.0 - smoothstep(0.0, 0.95, travel)
+			if fold < 0.01 or action_fx.reduced:
+				gate.hide()
+			else:
+				for station in gate.get_children():
+					station.scale = Vector3.ONE * fold
 		if gate.position.z > 8.5:
 			gate.queue_free()
 			panel_gates.remove_at(gate_index)
@@ -571,10 +582,10 @@ func _resolve_panel_gate(record: Dictionary) -> void:
 			arcade_event.emit(0, true, MINIGAME_INPUT.hint("solar_align", "A/D로 햇빛을 받는 패널을 골라야 점수를 얻어요."), false)
 			return
 		# Show the electricity leaving the selected panel before reaching the runner.
-		action_fx.play_cue(&"capture", 0.94)
+		action_fx.play_cue(&"capture", 0.56)
 		arcade_event.emit(100, true, "패널이 빛을 정면으로 받아 전기를 만들었어요!", true)
 	else:
-		action_fx.play_cue(&"glance", 0.7)
+		action_fx.play_cue(&"glance", 0.24)
 		arcade_event.emit(25, false, "빛이 비스듬히 닿는 패널은 발전량이 작아요.", false)
 func _update_sun(delta: float) -> void:
 	sun_move_elapsed += delta
@@ -713,7 +724,7 @@ func _draw_action_cue(_layer: Control, kind: StringName, _from: Vector2, _to: Ve
 			action_fx.stroke([panel + offset + ray * (8.0 + 100.0 * tail), panel + offset + ray * (3.0 + 77.0 * head)], gold, 3.0)
 	if kind == &"glance":
 		var direction := Vector2(0.88 if ray.x < 0 else -0.88, -0.48)
-		var p := panel + direction * (12.0 + t * 68.0)
+		var p := panel + direction * (12.0 + t * 35.0)
 		action_fx.stroke([p - direction * 22.0, p], Color("ff986d") * tint, 4.2)
 		return
 	var radius := (10.0 + 32.0 * ease(t, 0.4))

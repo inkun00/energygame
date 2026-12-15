@@ -339,12 +339,12 @@ func _process(delta: float) -> void:
 	jump_was_down = jump_down
 	_update_jump(delta)
 	run_velocity = move_toward(run_velocity, direction * RUN_SPEED, RUN_ACCELERATION * delta)
-	var desired_x := clampf(hero.position.x + run_velocity * delta, 0.6, COURSE_END)
-	hero.position.x = _constrain_by_furniture(hero.position.x, desired_x)
-	if hero.has_method("_set_avatar_animation_state") and hero.is_moving != (absf(run_velocity) > 0.18):
-		hero.call("_set_avatar_animation_state", absf(run_velocity) > 0.18)
-	if hero.avatar_sprite:
-		hero.avatar_sprite.flip_h = run_velocity < -0.1
+	var old_x := hero.position.x
+	var desired_x := clampf(old_x + run_velocity * delta, 0.6, COURSE_END)
+	hero.position.x = _constrain_by_furniture(old_x, desired_x)
+	if (is_equal_approx(hero.position.x, 0.6) and run_velocity < 0.0) or (is_equal_approx(hero.position.x, COURSE_END) and run_velocity > 0.0):
+		run_velocity = 0.0
+	hero.present_arcade_step(hero.position.x - old_x)
 	var look_x := clampf(hero.position.x + 2.3, 4.3, COURSE_END - 4.3)
 	camera.position.x = lerpf(camera.position.x, look_x, 1.0 - exp(-delta * 5.5))
 	camera.look_at(Vector3(camera.position.x, 1.45, 0.0), Vector3.UP)

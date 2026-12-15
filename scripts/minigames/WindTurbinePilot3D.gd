@@ -46,7 +46,6 @@ var phase_index := 0
 var phase_scored := false
 var storm_phase := false
 var brake_active := false
-var hero_adjusting := false
 var rotor_broken := false
 var repair_delay := 0.0
 var visual_time := 0.0
@@ -541,7 +540,6 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.call("setup_arcade_player", hero_data, PLAYER_PAWN.ArcadePose.CONTROL)
 	hero.position = Vector3(0.0, 0.14, 3.2)
 	hero.scale = Vector3.ONE * 1.75
-	hero_adjusting = false
 	hero.call("_set_avatar_animation_state", false)
 	VISUAL_STYLE.style_hero(hero)
 
@@ -565,11 +563,7 @@ func _process(delta: float) -> void:
 	turbine_head.rotation.y = deg_to_rad(turbine_yaw)
 	wind_vane.rotation.y = deg_to_rad(wind_angle)
 	if is_instance_valid(hero):
-		hero.position.x = lerpf(hero.position.x, turbine_yaw / YAW_LIMIT * 1.45, clampf(delta * 5.5, 0.0, 1.0))
-		var should_animate := not is_zero_approx(input_direction)
-		if should_animate != hero_adjusting:
-			hero_adjusting = should_animate
-			hero.call("_set_avatar_animation_state", should_animate)
+		hero.present_operator(input_direction, delta, action_fx.reduced)
 
 	var alignment := _alignment_efficiency()
 	var generated_power := _generated_power_percent(alignment)

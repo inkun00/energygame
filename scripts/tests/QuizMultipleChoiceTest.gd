@@ -27,6 +27,10 @@ func _run_tests() -> void:
 	for quiz in quiz_database.quizzes:
 		quiz_modal.display_quiz(0, quiz)
 		await process_frame
+		var prompt: Label = quiz_modal.question_label
+		_expect(prompt.text.replace("\n", " ") == quiz.question, "%s 질문 내용이 유지되어야 합니다." % quiz.id)
+		_expect(prompt.get_line_count() == prompt.text.count("\n") + 1, "%s 낱말 중간에서 질문이 잘리면 안 됩니다." % quiz.id)
+		_expect(prompt.get_line_count() <= 2, "%s 도표와 질문이 겹치지 않아야 합니다." % quiz.id)
 		_expect(quiz_modal.choice_container.get_child_count() == 4, "%s가 보기 버튼 4개를 표시하지 않습니다." % quiz.get("id", "알 수 없음"))
 		if quiz.has("diagram"):
 			_expect(quiz_modal.diagram_row.visible and quiz_modal.diagram_row.get_child_count() >= quiz["diagram"]["labels"].size(), "도표의 각 자료값이나 흐름 단계가 보여야 합니다.")

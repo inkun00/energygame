@@ -234,7 +234,8 @@ func _spawn_hero(player_data: Dictionary) -> void:
 	hero.position = Vector3(0.0, 0.07, 1.25)
 	hero.scale = Vector3.ONE * 2.45
 	if hero.shadow_mesh:
-		hero.shadow_mesh.visible = false
+		hero.shadow_mesh.visible = true
+	VISUAL_STYLE.update_contact_shadow(hero, 0.07, 0.0)
 	hero.call("_set_avatar_animation_state", false)
 	VISUAL_STYLE.style_hero(hero)
 
@@ -289,11 +290,8 @@ func _process(delta: float) -> void:
 	hero_x = clampf(hero_x + axis * RUN_SPEED * delta, -7.0, 7.0)
 	if axis != 0.0: motion.trail(&"step", Vector3(hero_x, 0.12, 1.3), 0.58, 0.26)
 	if is_instance_valid(hero):
+		hero.present_arcade_step(hero_x - hero.position.x)
 		hero.position.x = hero_x
-		if hero.is_moving != (axis != 0.0):
-			hero.call("_set_avatar_animation_state", axis != 0.0)
-		if axis != 0.0 and hero.avatar_sprite:
-			hero.avatar_sprite.flip_h = axis < 0.0
 	var space_down := MINIGAME_INPUT.is_pressed(KEY_SPACE)
 	if space_down and not space_was_down:
 		_try_close()

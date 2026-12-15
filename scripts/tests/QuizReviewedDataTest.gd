@@ -26,6 +26,7 @@ func _run() -> void:
 		_check(str(quiz.get("learning_objective", "")).strip_edges().length() >= 5, id + ": learning objective is required")
 		_check(not str(quiz.get("explanation", "")).strip_edges().is_empty(), id + ": explanation is required")
 		_check(database._is_valid_multiple_choice_quiz(quiz), id + ": four distinct, non-empty options and one matching answer are required")
+		_check(not str(quiz["category"]).contains(str(quiz["answer"])), id + ": the visible topic must not give away the answer")
 		if grades.has(grade):
 			grades[grade] += 1
 		var lengths := []
@@ -36,6 +37,7 @@ func _run() -> void:
 		if quiz.has("diagram"):
 			diagrams[grade] += 1
 			var diagram: Dictionary = quiz["diagram"]
+			_check(quiz.get("choice_feedback", {}).size() == 3, id + ": remove stale feedback when a choice is reworded")
 			_check(diagram["labels"].size() >= 2, id + ": readable diagram labels")
 			if diagram.has("values"):
 				_check(diagram["values"].size() == diagram["labels"].size() and not str(diagram.get("unit", "")).is_empty(), id + ": every bar has a value and common unit")
