@@ -59,6 +59,9 @@ void fragment() {
 		float lip = 1.0-smoothstep(0.03,0.057+0.06*shimmer,y);
 		float ripple = smoothstep(0.64,0.8,shimmer)*exp(-2.5*y);
 		c = mix(c,vec3(0.82,1.0,0.99),lip*0.82+ripple*0.9);
+		// Broken sky reflections stay near the surface as the water level changes.
+		float sky = exp(-1.6*y) * smoothstep(0.45,0.76,b + 0.12*shimmer);
+		c = mix(c,vec3(0.74,0.96,1.0),sky * 0.54);
 		c += vortex * smoothstep(0.34,0.84,noise(vec2((uv.x*10.0-t*1.8),uv.y*depth*24.0)));
 	} else if (region == 3) {
 		float f = flux * exp(-abs(uv.x-0.325)*5.0);
@@ -70,7 +73,7 @@ void fragment() {
 		float foam = smoothstep(0.35,0.74,b*0.47+a*0.35+rings*0.24);
 		c = mix(vec3(0.03,0.38,0.61),vec3(0.06,0.79,0.85),a*0.53+0.34*(1.0-uv.y));
 		c += 0.5*(1.0-smoothstep(0.02,0.13+a*0.07,uv.y));
-		c = mix(c,vec3(0.88,1.0,1.0),min(1.0,foam*(0.10+f*2.3)));
+		c = mix(c,vec3(0.88,1.0,1.0),min(1.0,foam*(0.10+f*2.9)));
 	} else {
 		float x = uv.x;
 		float y = uv.y*2.0-1.0;

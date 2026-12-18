@@ -178,7 +178,7 @@ func _init_components() -> void:
 	# 1. 바닥에 닿는 부드러운 타원 그림자. 네온 원 대신 도약 높이에 맞춰 퍼지고 옅어집니다.
 	shadow_mesh = MeshInstance3D.new()
 	var shadow_plane := PlaneMesh.new()
-	shadow_plane.size = Vector2(0.86, 0.50)
+	shadow_plane.size = Vector2(0.94, 0.56)
 	shadow_mesh.mesh = shadow_plane
 	shadow_material = _create_soft_shadow_material(0.42)
 	shadow_mesh.material_override = shadow_material
@@ -346,6 +346,9 @@ func set_board_presentation(enabled: bool, display_name: String = "", is_local: 
 		board_turn_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		board_turn_label.no_depth_test = true
 		add_child(board_turn_label)
+		var caption := ("내 캐릭터 · " if board_is_local else "진행 중 · ") + board_display_name.left(12)
+		var width := ThemeDB.fallback_font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, board_turn_label.font_size).x
+		preload("res://scripts/ui/WorldLabelPlate.gd").attach(board_turn_label, Vector2(width * board_turn_label.pixel_size + 0.30, 0.39))
 	set_board_current_turn(board_current_turn)
 
 func set_board_current_turn(active: bool) -> void:
@@ -630,7 +633,8 @@ uniform float shadow_alpha : hint_range(0.0, 1.0) = 0.42;
 void fragment() {
 	vec2 centered_uv = UV * 2.0 - vec2(1.0);
 	float edge = length(centered_uv);
-	float falloff = 1.0 - smoothstep(0.32, 1.0, edge);
+	float falloff = 1.0 - smoothstep(0.20, 1.0, edge);
+	falloff += 0.34 * (1.0 - smoothstep(0.08, 0.55, edge));
 	ALBEDO = vec3(0.008, 0.014, 0.018);
 	ALPHA = falloff * shadow_alpha;
 }

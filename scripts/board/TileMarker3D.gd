@@ -25,7 +25,7 @@ var kind_badge: MeshInstance3D
 var kind_label: Label3D
 var kind_material: StandardMaterial3D
 var route_ring: MeshInstance3D
-var route_material: StandardMaterial3D
+var route_material: ShaderMaterial
 var route_current := false
 var route_destination := false
 var route_visible := false
@@ -48,10 +48,10 @@ func setup_tile_3d(idx: int) -> void:
 	# 블록 아래에 살짝 큰 금속 받침을 두어 입체적인 보드 피스처럼 보이게 합니다.
 	border_mesh = MeshInstance3D.new()
 	border_mesh.mesh = CELL_MESH
-	border_mesh.scale = Vector3(tile_size.x + 0.10, tile_size.y * 0.68, tile_size.z + 0.10)
+	border_mesh.scale = Vector3(tile_size.x + 0.13, tile_size.y * 0.80, tile_size.z + 0.13)
 	border_mesh.position.y = -tile_size.y * 0.25
 	var border_material := StandardMaterial3D.new()
-	border_material.albedo_color = Color("456d5c")
+	border_material.albedo_color = Color("274b42")
 	border_material.metallic = 0.05
 	border_material.roughness = 0.85
 	border_mesh.set_surface_override_material(0, border_material)
@@ -61,7 +61,7 @@ func setup_tile_3d(idx: int) -> void:
 	# 2. 타입별 3D 머티리얼 세팅. 게임을 새로 시작할 때에는 메시와
 	# 노드를 다시 만들지 않고 이 머티리얼만 갱신합니다.
 	block_material = StandardMaterial3D.new()
-	block_material.roughness = 0.85
+	block_material.roughness = 0.67
 	block_material.metallic = 0.0
 	block_mesh.set_surface_override_material(0, block_material)
 	_refresh_tile_style()
@@ -190,18 +190,32 @@ func _refresh_kind_badge() -> void:
 	kind_badge.scale = Vector3(1.24 if word.length() > 2 else 1.0, 1.0, 0.64)
 	kind_badge.rotation.y = PI if type == BoardGrid.TileType.SLIDE else 0.0
 
+# Draw the rounded route at the outer edge, clear of the number and pickup.
+static var frame_shader: Shader
+
 func _create_route_ring(tile_height: float) -> void:
+	if not frame_shader:
+		frame_shader = Shader.new()
+		frame_shader.code = """
+shader_type spatial;
+render_mode unshaded, depth_draw_never;
+uniform vec4 tint : source_color;
+void fragment() {
+	vec2 q = abs(UV - 0.5) - 0.35;
+	float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - 0.11;
+	ALBEDO = tint.rgb;
+	ALPHA = 1.0 - smoothstep(0.014, 0.025, abs(d));
+}
+"""
 	route_ring = MeshInstance3D.new()
 	route_ring.name = "MovementRouteRing"
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.74
-	ring.outer_radius = 0.80
-	ring.rings = 20
-	ring.ring_segments = 4
-	route_ring.mesh = ring
-	route_ring.position.y = tile_height * 0.5 + 0.065
-	route_material = StandardMaterial3D.new()
-	route_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1.66, 1.66)
+	route_ring.mesh = plane
+	route_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	route_ring.position.y = tile_height * 0.5 + 0.048
+	route_material = ShaderMaterial.new()
+	route_material.shader = frame_shader
 	route_ring.material_override = route_material
 	route_ring.visible = false
 	add_child(route_ring)
@@ -212,7 +226,7 @@ func set_route_state(is_current: bool, is_destination: bool, on_route: bool) -> 
 	route_visible = is_current or is_destination or on_route
 	if route_ring:
 		route_ring.visible = route_visible
-		route_material.albedo_color = Color("ffd166") if is_current or is_destination else Color("77dece")
+		route_material.set_shader_parameter("tint", Color("ffd166") if is_current or is_destination else Color("77dece"))
 		route_ring.scale = Vector3.ONE * (1.05 if is_destination else 1.0)
 
 func _process(delta: float) -> void:

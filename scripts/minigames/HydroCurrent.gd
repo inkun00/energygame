@@ -226,11 +226,11 @@ func _move(i: int,dt: float,reduced: bool) -> void:
 		bead.position = at
 		var tangent: Vector3 = path.v+Vector3.DOWN*GRAVITY*age
 		bead.rotation.z = atan2(tangent.y,tangent.x)
-		bead.scale = Vector3(1.0+tangent.length()*0.28,0.8,1.0)*float(path.size)
+		bead.scale = Vector3(1.15+tangent.length()*0.34,1.05,1.0)*float(path.size)
 	var wake := wakes[i]
 	wake.visible = not reduced and submerged >= 0 and submerged < 0.27
 	if wake.visible:
 		wake.position = at+Vector3.RIGHT*submerged*0.54
-		var r := 0.016+submerged*0.62
+		var r := 0.022+submerged*0.78
 		wake.scale = Vector3(r,maxf(0.003,0.17*(1.0-submerged/0.27)),r)
 	if submerged >= 0.27: paths[i] = {}

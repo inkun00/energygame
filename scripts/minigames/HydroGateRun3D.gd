@@ -100,6 +100,7 @@ var gate_opening := [0.0,0.0,0.0]
 var settling := 0.0
 var current_grip := -1
 var gate_doors: Array[MeshInstance3D] = []
+var gate_plates: Array[ShaderMaterial] = []
 var gate_labels: Array[Label3D] = []
 var lever_lights: Array[MeshInstance3D] = []
 var gate_lever_pivots: Array[Node3D] = []
@@ -425,11 +426,13 @@ func _build_world() -> void:
 	VISUAL_STYLE.add_key_light(world, Vector3(-45, -24, 0))
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 8.2
-	camera.position = Vector3(0.2, 6.0, 17.0)
 	camera.current = true
 	world.add_child(camera)
-	camera.look_at(Vector3(0.0, 2.9, 0.0), Vector3.UP)
+	# Guide previews can be constructed before layout and block resize signals.
+	# Start with the same framing as the measured viewport.
+	camera.position = Vector3(-0.8, 6.0, 17.0)
+	camera.look_at(Vector3(-0.8, 2.9, 0.0), Vector3.UP)
+	camera.size = 8.2
 	gate_open_material = _material(Color("55e9bf"), true)
 	gate_selected_material = _material(Color("ffe18d"), true)
 	gate_closed_material = _material(Color("a7b3bc"), false)
@@ -441,8 +444,6 @@ func _fit_camera_to_chain() -> void:
 	# A taller arena must not crop the generator/city off the right edge.
 	# Preserve the hydraulic geometry; only fit the entire educational chain.
 	camera.size = maxf(8.2, 21.8 / (size.x / size.y))
-	camera.position = Vector3(-0.8, 6.0, 17.0)
-	camera.look_at(Vector3(-0.8, 2.9, 0.0), Vector3.UP)
 
 func _build_dam() -> void:
 	_box("Ground", Vector3(0, -0.30, -0.6), Vector3(24, 0.45, 9), VISUAL_STYLE.FIELD)
@@ -476,7 +477,7 @@ func _build_dam() -> void:
 		var door := _box("GateDoor%d" % gate_index, Vector3(-0.92, gate_y, 0.78), Vector3(0.30, 0.55, 0.65), Color("e9ad70"))
 		gate_doors.append(door)
 		var gate_label := Label3D.new()
-		gate_label.position = Vector3(-2.1, gate_y + 0.12, 1.2)
+		gate_label.position = Vector3(-3.64, gate_y + 0.12, 1.2)
 		gate_label.text = "%s %d%%" % [GATE_NAMES[gate_index], roundi(GATE_LEVELS[gate_index])]
 		gate_label.font_size = 50
 		gate_label.pixel_size = 0.007
@@ -487,6 +488,7 @@ func _build_dam() -> void:
 		gate_label.no_depth_test = true
 		world.add_child(gate_label)
 		gate_labels.append(gate_label)
+		gate_plates.append(preload("res://scripts/ui/WorldLabelPlate.gd").attach(gate_label, Vector2(4.58, 0.58)))
 		var left_x := PLATFORM_LEFT[gate_index]
 		var right_x := PLATFORM_RIGHT[gate_index]
 		_box("ServicePlatform%d" % gate_index, Vector3((left_x + right_x) * 0.5, gate_y - 0.25, 1.45), Vector3(right_x - left_x, 0.12, 0.85), Color("dfc48a"))
@@ -924,7 +926,8 @@ func _update_visuals() -> void:
 		var submerged := water_level > GATE_LEVELS[gate_index] + 1.0
 		var opened := open_gate == gate_index
 		gate_doors[gate_index].material_override = gate_open_material if opened else (gate_selected_material if gate_index == selected_gate else gate_closed_material)
-		gate_labels[gate_index].text = "%s · %s · %s" % [GATE_NAMES[gate_index], ["작은 수로", "중간 수로", "큰 수로"][gate_index], "열림" if opened else ("물 닿음" if submerged else "마름")]
+		gate_plates[gate_index].set_shader_parameter("edge", Color("82ffd5") if opened else Color("548198"))
+		gate_labels[gate_index].text = "%s · %s · %s" % [GATE_NAMES[gate_index], ["작은 수로", "중간 수로", "큰 수로"][gate_index], "열림 ≈" if opened else ("물 닿음" if submerged else "마름")]
 		gate_labels[gate_index].modulate = Color("85ffcf") if opened else (Color("ffe696") if gate_index == selected_gate else Color("d6e6e9"))
 		lever_lights[gate_index].material_override = gate_open_material if opened else (gate_selected_material if gate_index == selected_gate else gate_closed_material)
 	var overflow_eta := 0.0 if overflowed else projected_overflow_seconds(water_level, elapsed, rain_seed, open_gate)

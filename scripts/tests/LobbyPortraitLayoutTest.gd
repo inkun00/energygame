@@ -52,6 +52,13 @@ func _run() -> void:
 	root.size = Vector2i(1280, 720)
 	await settle()
 	check(lobby.size == Vector2(1280, 720) and lobby.opening_image.get_global_rect() == Rect2(0, 0, 1280, 720), "Rotating back restores the full-bleed landscape story")
+	await create_timer(1.2).timeout
+	check(lobby.hero_portrait.get_global_rect().end.y + 8 < lobby.hero_badge.position.y, "The full hero clears the skill panel")
+	check(lobby.get_node("TopBar/TopActions").get_global_rect().end.y + 6 < lobby.menu_panel.position.y, "Top buttons clear the menu")
+	for index in lobby.characters.size():
+		lobby._on_character_selected(index)
+		await settle()
+		check(lobby.hero_badge.get_global_rect().end.y <= 720, "Skill panel fits for hero " + str(index))
 	lobby.hero_glow.hide()
 	root.size = Vector2i(390, 844)
 	await settle()

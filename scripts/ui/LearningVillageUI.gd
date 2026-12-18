@@ -151,7 +151,7 @@ func _fit_layout() -> void:
 	if is_instance_valid(trial_message): trial_message.add_theme_font_size_override("font_size", 17 if compact else 19)
 	for button in option_buttons:
 		var illustration := button.find_child("ComponentImage", true, false) as TextureRect
-		if illustration: illustration.custom_minimum_size.y = 104 if compact else 140
+		if illustration: illustration.custom_minimum_size.y = 92 if compact else 174
 
 func _process(delta: float) -> void:
 	if screen != "trial" or str(trial_state.get("phase", "")) == "complete": return
@@ -320,32 +320,39 @@ func _build_component() -> void:
 		info_buttons.append(info)
 		var margin := MarginContainer.new()
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		margin.add_theme_constant_override("margin_left", 16)
-		margin.add_theme_constant_override("margin_right", 16)
-		margin.add_theme_constant_override("margin_top", 20)
-		margin.add_theme_constant_override("margin_bottom", 20)
+		for side in ["left", "right", "top", "bottom"]:
+			margin.add_theme_constant_override("margin_" + side, 6 if side != "bottom" else 12)
 		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.add_child(margin)
 		var stack := VBoxContainer.new()
 		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		stack.alignment = BoxContainer.ALIGNMENT_CENTER
-		stack.add_theme_constant_override("separation", 10)
+		stack.add_theme_constant_override("separation", 8)
 		margin.add_child(stack)
-		var illustration := _image(str(item["asset"]), Vector2(120, 140))
+		var illustration := _image(str(item["asset"]), Vector2(120, 92))
 		illustration.name = "ComponentImage"
-		stack.add_child(illustration)
-		var title := _label("%d  %s" % [index + 1, item["name"]], 22, UI.GOLD)
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		stack.add_child(title)
-		var purpose := _label(str(COMPONENT_PURPOSES.get(item_id, "시설을 만드는 재료")), 19)
-		purpose.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		purpose.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		stack.add_child(purpose)
-		var contribution := _label(_component_use(item_id, int(choice.get("project_idx", -1))), 18, UI.TEAL)
-		contribution.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		contribution.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		stack.add_child(contribution)
+		var mat := UI.illustration_mat(illustration, 10, 8, true)
+		mat.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		stack.add_child(mat)
+		var badge := _label(str(index + 1), 22)
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_theme_stylebox_override("normal", UI.panel(UI.PANEL, UI.TEAL_DARK, 18, 1, 0))
+		illustration.add_child(badge)
+		badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		badge.size = Vector2(36, 36)
+		badge.position = Vector2(4, 4)
+		var usage := _component_use(item_id, int(choice.get("project_idx", -1))).split("\n")
+		_add_card_line(stack, item["name"], 25, UI.GOLD)
+		_add_card_line(stack, COMPONENT_PURPOSES.get(item_id, "시설을 만드는 재료"), 19, UI.TEXT)
+		var line := ColorRect.new()
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.color = Color("ffffff40")
+		line.custom_minimum_size = Vector2(180, 1)
+		line.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		stack.add_child(line)
+		_add_card_line(stack, usage[0], 18, Color("cae9da"))
+		_add_card_line(stack, usage[1] if usage.size() > 1 else "", 21, Color("a4f6cf"))
 		option_buttons.append(button)
 	_link_focus(option_buttons)
 	_link_focus(info_buttons)
@@ -358,6 +365,12 @@ func _build_component() -> void:
 		info_buttons[i].focus_next = info_buttons[i].get_path_to(next)
 		next.focus_previous = next.get_path_to(info_buttons[i])
 	if not option_buttons.is_empty(): call_deferred("_focus_if_visible", option_buttons[0])
+
+func _add_card_line(stack: VBoxContainer, value: String, font_size: int, color: Color) -> void:
+	var line := _label(value, font_size, color)
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(line)
 
 func _explain_component(index: int) -> void:
 	if screen != "component" or index < 0 or index >= option_buttons.size(): return

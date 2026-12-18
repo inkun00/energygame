@@ -220,7 +220,7 @@ func _build_catalog() -> void:
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		row.offset_left = 8
 		row.offset_right = -8
-		row.add_child(_image(str(data["asset"]), Vector2(30, 30)))
+		row.add_child(UI.illustration_mat(_image(str(data["asset"]), Vector2(26, 26)), 7, 2))
 		var name_label := _label(str(data["name"]), 17)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(name_label)
@@ -246,13 +246,13 @@ func _build_catalog() -> void:
 		var card := PanelContainer.new()
 		card.custom_minimum_size = Vector2(0, 160)
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		card.add_theme_stylebox_override("panel", UI.padded_panel(UI.PANEL_RAISED, UI.PANEL_SOFT, 6, 8))
+		card.add_theme_stylebox_override("panel", UI.padded_panel(UI.PANEL_RAISED, UI.BORDER_MUTED, 6, 13))
 		grid.add_child(card)
 		recipe_cards.append(card)
 		var row := HBoxContainer.new()
 		card.add_child(row)
 		row.add_theme_constant_override("separation", 12)
-		row.add_child(_image(str(project["image"]), Vector2(64, 64)))
+		row.add_child(UI.illustration_mat(_image(str(project["image"]), Vector2(64, 64)), 12, 4))
 		var details := VBoxContainer.new()
 		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(details)
@@ -376,8 +376,8 @@ func refresh(new_inventory: Dictionary) -> void:
 			var filled := int(inventory.get(slot_record["item"], 0)) > int(slot_record["unit"])
 			var slot: PanelContainer = slot_record["panel"]
 			var icon: TextureRect = slot_record["icon"]
-			slot.add_theme_stylebox_override("panel", UI.padded_panel(UI.PANEL_SOFT if filled else UI.INK, UI.SUCCESS if filled else UI.BORDER_MUTED, 4, 8))
-			icon.modulate = Color.WHITE if filled else Color(0.55, 0.65, 0.66, 0.28)
+			slot.add_theme_stylebox_override("panel", UI.padded_panel(Color("d9efd6") if filled else UI.INK, UI.SUCCESS if filled else UI.BORDER_MUTED, 4, 8))
+			icon.modulate = Color.WHITE if filled else Color(0.66, 0.75, 0.76, 0.48)
 			slot.tooltip_text = "%s · %s" % [GameManager.ITEM_DEFINITIONS[slot_record["item"]]["name"], "모았어요" if filled else "더 모아요"]
 			if filled and not bool(slot_record["filled"]) and catalog.visible:
 				icon.pivot_offset = Vector2(17, 17)
@@ -391,7 +391,7 @@ func refresh(new_inventory: Dictionary) -> void:
 		for amount in missing.values(): missing_count += int(amount)
 		status.text = "건설 준비 완료" if ready else "재료 %d개 더 모아요" % missing_count
 		status.add_theme_color_override("font_color", UI.SUCCESS if ready else UI.TEXT_MUTED)
-		recipe_cards[index].add_theme_stylebox_override("panel", UI.padded_panel(UI.PANEL_RAISED, UI.SUCCESS if ready else UI.PANEL_SOFT, 6, 8))
+		recipe_cards[index].add_theme_stylebox_override("panel", UI.padded_panel(UI.PANEL_RAISED, UI.SUCCESS if ready else UI.BORDER_MUTED, 6, 13))
 		goal_buttons[index].text = "현재 목표" if index == selected_goal else "목표 선택"
 	# Stable ordering keeps matching labels/cards while making ready recipes easy to find.
 	var recipe_grid := recipe_cards[0].get_parent() if not recipe_cards.is_empty() else null

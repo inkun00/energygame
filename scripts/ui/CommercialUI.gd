@@ -44,8 +44,10 @@ static func padded_panel(bg: Color = PANEL, border: Color = TEAL_DARK, padding: 
 	style.content_margin_bottom = padding
 	return style
 
-static func button_style(bg: Color, border: Color, radius: int = 10, padding_x: float = 14.0, padding_y: float = 8.0) -> StyleBoxFlat:
-	var style := panel(bg, border, radius, 1, 3)
+static func button_style(bg: Color, border: Color, radius: int = 12, padding_x: float = 14.0, padding_y: float = 8.0) -> StyleBoxFlat:
+	var style := panel(bg, border, radius, 1, 4)
+	style.shadow_offset = Vector2(0, 2)
+	style.border_blend = true
 	style.border_width_bottom = 4
 	style.content_margin_left = padding_x
 	style.content_margin_top = padding_y
@@ -54,10 +56,10 @@ static func button_style(bg: Color, border: Color, radius: int = 10, padding_x: 
 	return style
 
 static func apply_primary_button(button: Button) -> void:
-	button.add_theme_stylebox_override("normal", button_style(GOLD, Color("fff0b0"), 10))
-	button.add_theme_stylebox_override("hover", button_style(Color("ffe190"), Color.WHITE, 10))
+	button.add_theme_stylebox_override("normal", button_style(GOLD, Color("fff0b0")))
+	button.add_theme_stylebox_override("hover", button_style(Color("ffe190"), Color.WHITE))
 	button.add_theme_stylebox_override("pressed", pressed_style(GOLD_DARK, Color("ffe6a3")))
-	button.add_theme_stylebox_override("disabled", button_style(Color("52636a"), Color("71838a"), 10))
+	button.add_theme_stylebox_override("disabled", button_style(Color("52636a"), Color("71838a")))
 	button.add_theme_color_override("font_color", INK)
 	button.add_theme_color_override("font_hover_color", INK)
 	button.add_theme_color_override("font_pressed_color", INK)
@@ -69,10 +71,10 @@ static func apply_primary_button(button: Button) -> void:
 	_bind_button_feedback(button)
 
 static func apply_secondary_button(button: Button, accent: Color = TEAL) -> void:
-	button.add_theme_stylebox_override("normal", button_style(PANEL_RAISED, accent.darkened(0.28), 10))
-	button.add_theme_stylebox_override("hover", button_style(PANEL_SOFT, accent, 10))
+	button.add_theme_stylebox_override("normal", button_style(Color("295444"), accent.darkened(0.20)))
+	button.add_theme_stylebox_override("hover", button_style(PANEL_SOFT, accent))
 	button.add_theme_stylebox_override("pressed", pressed_style(PANEL, accent.darkened(0.10)))
-	button.add_theme_stylebox_override("disabled", button_style(Color("263a43"), Color("425a62"), 10))
+	button.add_theme_stylebox_override("disabled", button_style(Color("263a43"), Color("425a62")))
 	button.add_theme_color_override("font_color", TEXT)
 	button.add_theme_color_override("font_hover_color", Color.WHITE)
 	button.add_theme_color_override("font_pressed_color", TEXT)
@@ -91,7 +93,7 @@ static func pressed_style(bg: Color, border: Color) -> StyleBoxFlat:
 	return style
 
 static func focus_ring(accent: Color = GOLD) -> StyleBoxFlat:
-	var style := panel(Color.TRANSPARENT, accent, 12, 2, 0)
+	var style := panel(Color.TRANSPARENT, accent, 14, 2, 0)
 	style.set_expand_margin_all(3.0)
 	style.set_content_margin_all(0.0)
 	return style
@@ -145,3 +147,35 @@ static func progress_fill(color: Color = TEAL) -> StyleBoxFlat:
 	style.border_width_bottom = 1
 	style.shadow_size = 0
 	return style
+
+# Shared non-interactive picture mat. The parent button owns all input and focus.
+class IllustrationMat extends PanelContainer:
+	var rays := false
+
+	func _draw() -> void:
+		if not rays: return
+		var center := size * Vector2(0.5, 0.61)
+		var radius := minf(size.x * 0.48, size.y * 0.85)
+		for i in 15:
+			var angle := i * TAU / 15
+			var a := center + Vector2.from_angle(angle) * radius
+			var b := center + Vector2.from_angle(angle + 0.17) * radius
+			draw_polygon(PackedVector2Array([center, a, b]), PackedColorArray([Color("fffdebd9"), Color("fffdeb00"), Color("fffdeb00")]))
+		draw_set_transform(size * Vector2(0.5, 0.90), 0, Vector2(1, 0.14))
+		for i in 6:
+			draw_circle(Vector2.ZERO, radius * (0.55 - i * 0.06), Color("163c3410"))
+		draw_set_transform(Vector2.ZERO)
+
+static func illustration_mat(picture: TextureRect, radius: int, padding: int, rays: bool = false) -> PanelContainer:
+	var mat := IllustrationMat.new()
+	mat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mat.rays = rays
+	mat.clip_contents = true
+	mat.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var style := panel(Color("d9efd6"), Color("a1cfb1"), radius, 1, 0)
+	style.set_content_margin_all(padding)
+	mat.add_theme_stylebox_override("panel", style)
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mat.add_child(picture)
+	return mat

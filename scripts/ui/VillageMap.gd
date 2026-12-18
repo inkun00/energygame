@@ -269,7 +269,16 @@ func _add_building(project_index: int, image_path: String, project_name: String,
 	placed_project_nodes[project_index] = visual
 	visual.pivot_offset = BUILDING_SIZE * 0.5
 	_add_owner_badge(visual, owner_data)
-	if not animate_new: return
+	if not animate_new or preload("res://scripts/minigames/ArcadeMotionLayer.gd").motion_limited(): return
+	var sparkle := CompletionLight.new()
+	sparkle.name = "CompletionLight"
+	sparkle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sparkle.position = BUILDING_SIZE * 0.5
+	visual.add_child(sparkle)
+	var shine := sparkle.create_tween()
+	shine.tween_interval(0.23)
+	shine.tween_method(sparkle.paint, 0.0, 1.0, 0.64)
+	shine.tween_callback(sparkle.queue_free)
 	_gather_building_parts(project_index, center_position)
 	visual.scale = Vector2(0.84, 0.84)
 	visual.modulate = Color(1.0, 1.0, 1.0, 0.0)
@@ -480,3 +489,21 @@ func _draw_active_build_pads() -> void:
 	var requirement_text := _get_project_terrain_label(active_drag_project_index) + "의 빛나는 건설 패드에 놓으세요"
 	draw_rect(Rect2(Vector2(10, 10), Vector2(size.x - 20, 30)), Color(0.02, 0.10, 0.11, 0.76), true)
 	draw_string(font, Vector2(18, 31), requirement_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("e5fff3"))
+
+class CompletionLight extends Control:
+	var phase := 0.0
+
+	func paint(value: float) -> void:
+		phase = value
+		queue_redraw()
+
+	func _draw() -> void:
+		var power := sin(PI * phase)
+		draw_circle(Vector2.ZERO, 34 + 10 * phase, Color(1, 0.9, 0.47, 0.18 * power))
+		draw_arc(Vector2.ZERO, 24 + phase * 24, 0, TAU, 48, Color(1, 0.97, 0.69, 0.8 * power), 2, true)
+		for i in 10:
+			var ray := Vector2.from_angle(i * TAU / 10)
+			var p := ray * (25 + phase * (24 + (i % 3) * 8)) - Vector2(0, phase * 12)
+			var r := (4 + i % 3) * power
+			draw_line(p - Vector2.UP * r, p + Vector2.UP * r, Color("fff8bb"), 2, true)
+			draw_line(p - Vector2.LEFT * r, p + Vector2.LEFT * r, Color("fff8bb"), 2, true)

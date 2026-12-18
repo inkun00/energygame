@@ -149,7 +149,7 @@ func apply(canvas: Vector2, use_portrait: bool) -> void:
 			content.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 			content.position = desktop_content_rect.position
 			content.size = desktop_content_rect.size
-			content.add_theme_constant_override("separation", 8)
+			content.add_theme_constant_override("separation", 10)
 			for node in desktop_controls:
 				var saved: Array = desktop_controls[node]
 				if saved[0] < 0: node.remove_theme_font_size_override("font_size")

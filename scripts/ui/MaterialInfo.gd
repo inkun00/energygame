@@ -44,10 +44,10 @@ func _ready() -> void:
 	header.add_theme_constant_override("separation", 18)
 	stack.add_child(header)
 	picture = TextureRect.new()
-	picture.custom_minimum_size = Vector2(88, 88)
+	picture.custom_minimum_size = Vector2(116, 116)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	header.add_child(picture)
+	header.add_child(UI.illustration_mat(picture, 16, 7, true))
 	title = Label.new()
 	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_color_override("font_color", UI.GOLD)

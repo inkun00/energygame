@@ -63,6 +63,10 @@ func _run() -> void:
 			var button_rect: Rect2 = modal.guide_start_button.get_global_rect()
 			_check(button_rect.end.y <= viewport_size.y and button_rect.end.x <= viewport_size.x, id + ": start button fits " + str(viewport_size))
 			_check(modal.guide_preview.size.y >= 196.0, id + ": demonstration retains usable height")
+			if id == "hydro_gate":
+				var preview_camera: Camera3D = clone.get("camera")
+				var main_camera: Camera3D = original.get("camera")
+				_check(preview_camera.transform.is_equal_approx(main_camera.transform), "Hydro preview and game use the same camera origin before and after layout")
 			if id == "grid_balance":
 				for field in ["supply_bar", "demand_bar"]:
 					var bar: Control = clone.get(field)

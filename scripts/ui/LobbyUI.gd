@@ -27,8 +27,8 @@ var _portrait_layout: RefCounted
 @onready var status_label: Label = $MenuPanel/Content/StatusLabel
 @onready var hero_portrait: TextureRect = $HeroPortrait
 @onready var hero_glow: Panel = $HeroGlow
-@onready var character_name_label: Label = $HeroBadge/Margin/VBox/CharacterName
-@onready var character_role_label: Label = $HeroBadge/Margin/VBox/CharacterRole
+@onready var character_name_label: Label = $HeroBadge/Margin/VBox/HeroIdentity/CharacterName
+@onready var character_role_label: Label = $HeroBadge/Margin/VBox/HeroIdentity/CharacterRole
 @onready var skill_name_label: Label = $HeroBadge/Margin/VBox/SkillName
 @onready var skill_description_label: Label = $HeroBadge/Margin/VBox/SkillDescription
 @onready var logo_container: Control = $LogoContainer
@@ -120,7 +120,6 @@ func _ready() -> void:
 	opening_next_button.pressed.connect(_advance_opening_story)
 	help_button.text = "튜토리얼"
 	help_button.custom_minimum_size.x = 120
-	$TopBar/TopActions.offset_left = -228
 	if opening_story:
 		opening_story.visible = false
 		opening_story.gui_input.connect(_on_opening_story_input)
@@ -153,7 +152,7 @@ func _focus_start_if_available() -> void:
 func _apply_commercial_ui() -> void:
 	var top_bar := get_node_or_null("TopBar") as ColorRect
 	if top_bar:
-		top_bar.color = Color(0.035, 0.105, 0.075, 0.88)
+		top_bar.color = Color.TRANSPARENT
 	var frame := get_node_or_null("MenuPanel/Frame") as CanvasItem
 	var old_shadow := get_node_or_null("MenuPanel/Shadow") as CanvasItem
 	if frame:
@@ -164,18 +163,29 @@ func _apply_commercial_ui() -> void:
 	shell.name = "CommercialShell"
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shell.add_theme_stylebox_override("panel", UI.panel(Color("16362fee"), UI.BORDER_MUTED, 22, 1, 12))
+	shell.add_theme_stylebox_override("panel", UI.panel(Color("15382ffb"), Color("bad6a8"), 24, 2, 12))
 	menu_panel.add_child(shell)
 	menu_panel.move_child(shell, 0)
 
-	var form_backdrop := get_node_or_null("MenuPanel/FormBackdrop") as Panel
-	if form_backdrop:
-		form_backdrop.add_theme_stylebox_override("panel", UI.padded_panel(Color("0e2821d9"), UI.BORDER_MUTED, 12.0, 14))
+	var title: Label = logo_container.get_node("Title")
+	title.pivot_offset = title.size * 0.5
+	title.rotation_degrees = -2
+	# Preserve the full title for the narrow layout. Tint its final word on desktop.
+	var accent := Label.new()
+	accent.text = title.text.get_slice(" ", 2)
+	accent.add_theme_font_size_override("font_size", title.get_theme_font_size("font_size"))
+	accent.add_theme_color_override("font_color", UI.GOLD)
+	accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title.add_child(accent)
+	var width := title.get_theme_font("font").get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x
+	accent.position.x = roundf((title.size.x + width) * 0.5) - accent.get_minimum_size().x
+	$MenuPanel/HeaderBanner.draw.connect(_paint_header)
+	logo_container.draw.connect(_paint_stars)
 	if hero_badge:
-		hero_badge.add_theme_stylebox_override("panel", UI.padded_panel(Color("15362ee8"), UI.TEAL_DARK, 12.0, 14))
+		hero_badge.add_theme_stylebox_override("panel", UI.padded_panel(Color("13352ffc"), Color("81b69b"), 10.0, 20))
 	if hero_glow:
 		hero_glow.visible = true
-		hero_glow.add_theme_stylebox_override("panel", UI.panel(Color("54e2c018"), Color("54e2c038"), 96, 1, 18))
+		hero_glow.add_theme_stylebox_override("panel", UI.panel(Color("ffffff14"), Color.TRANSPARENT, 160, 0, 38))
 
 	for input_control in [nickname_edit, char_option_button, mode_option_button, game_time_option_button, ip_edit]:
 		UI.apply_input(input_control)
@@ -209,6 +219,20 @@ func _apply_commercial_ui() -> void:
 		story_caption.add_theme_stylebox_override("panel", UI.padded_panel(Color("071b25ee"), UI.GOLD_DARK, 20.0, 15))
 	if opening_skip_button:
 		UI.apply_secondary_button(opening_skip_button, UI.GOLD)
+
+func _paint_header() -> void:
+	var banner: Control = $MenuPanel/HeaderBanner
+	for x in [0, 285]:
+		banner.draw_line(Vector2(x, 41), Vector2(x + 101, 41), Color("b3c790a0"), 2)
+
+func _paint_stars() -> void:
+	for point in [Vector2(56, 53), Vector2(633, 26), Vector2(651, 49)]:
+		var radius := 10 if point.x > 640 else 21
+		var points := PackedVector2Array()
+		for i in 8:
+			var ray := Vector2.RIGHT.rotated(i * PI / 4) * radius * (1.0 if i % 2 == 0 else 0.35)
+			points.append(point + ray * Vector2(0.77, 1.0))
+		logo_container.draw_colored_polygon(points, Color("fff2a7"))
 
 func _process(_delta: float) -> void:
 	if _room_popup and _room_popup.visible:
@@ -452,6 +476,11 @@ func _setup_learning_grade_selector() -> void:
 	UI.apply_input(quiz_challenge_option)
 	row.add_child(quiz_challenge_option)
 	reading_time_toggle = CheckBox.new()
+	var box := Image.create(18, 18, false, Image.FORMAT_RGBA8)
+	box.fill(Color("98c8b6"))
+	box.fill_rect(Rect2i(2, 2, 14, 14), UI.INK)
+	reading_time_toggle.add_theme_icon_override("unchecked", ImageTexture.create_from_image(box))
+	reading_time_toggle.add_theme_constant_override("h_separation", 9)
 	reading_time_toggle.text = "문제와 해설 읽는 시간 2배"
 	reading_time_toggle.tooltip_text = "천천히 읽는 동안 탐험 시계도 잠시 쉬어요."
 	reading_time_toggle.add_theme_font_size_override("font_size", 17)
@@ -470,7 +499,7 @@ func _fit_hero_badge() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if is_instance_valid(hero_badge):
-		hero_badge.size = Vector2(570, maxf(190, hero_badge.get_combined_minimum_size().y))
+		hero_badge.size = Vector2(606, maxf(193, hero_badge.get_combined_minimum_size().y))
 
 func _connect_actions() -> void:
 	local_start_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

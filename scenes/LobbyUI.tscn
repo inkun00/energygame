@@ -5,12 +5,10 @@
 [ext_resource type="Script" path="res://scripts/ui/LobbyBackgroundFX.gd" id="2_fx"]
 [ext_resource type="Texture2D" path="res://assets/open_source/forest/forest_emerald.webp" id="3_bg"]
 [ext_resource type="Texture2D" path="res://assets/images/char_captain_eco.webp" id="4_captain"]
-[ext_resource type="Texture2D" path="res://assets/open_source/kenney_adventure/banner_hanging.webp" id="8_banner"]
 [ext_resource type="Texture2D" path="res://assets/open_source/kenney_adventure/panel_brown_dark.webp" id="10_panel_dark"]
 [ext_resource type="Texture2D" path="res://assets/open_source/kenney_adventure/button_brown.webp" id="11_button"]
 [ext_resource type="Texture2D" path="res://assets/open_source/kenney_adventure/button_brown_close.webp" id="12_button_pressed"]
 [ext_resource type="Texture2D" path="res://assets/open_source/kenney_adventure/button_grey.webp" id="13_button_grey"]
-[ext_resource type="Texture2D" path="res://assets/open_source/kenney_adventure/minimap_icon_star_yellow.webp" id="14_star"]
 [ext_resource type="Texture2D" path="res://assets/story/opening/01_energy_waste.webp" id="15_story_waste"]
 [ext_resource type="Texture2D" path="res://assets/story/opening/02_fossil_fuel.webp" id="16_story_fossil"]
 [ext_resource type="Texture2D" path="res://assets/story/opening/03_crisis.webp" id="17_story_crisis"]
@@ -161,6 +159,7 @@ texture = ExtResource("3_bg")
 expand_mode = 1
 stretch_mode = 6
 mouse_filter = 2
+texture_filter = 2
 
 [node name="BackgroundTint" type="ColorRect" parent="."]
 layout_mode = 1
@@ -193,13 +192,13 @@ mouse_filter = 2
 
 [node name="TopActions" type="HBoxContainer" parent="TopBar"]
 layout_mode = 1
-anchors_preset = 6
+anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -136.0
-offset_top = 6.0
-offset_right = -18.0
-offset_bottom = 48.0
+offset_left = -269.0
+offset_top = 18.0
+offset_right = -36.0
+offset_bottom = 62.0
 grow_horizontal = 0
 theme_override_constants/separation = 10
 
@@ -207,7 +206,7 @@ theme_override_constants/separation = 10
 custom_minimum_size = Vector2(48, 40)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.96, 0.88, 0.55, 1)
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 19
 theme_override_styles/normal = SubResource("StyleMiniButton")
 theme_override_styles/hover = SubResource("StyleMiniButton")
 text = "?"
@@ -223,39 +222,19 @@ text = "소리 켬"
 
 [node name="LogoContainer" type="Control" parent="."]
 layout_mode = 0
-offset_left = 70.0
-offset_top = 64.0
-offset_right = 760.0
-offset_bottom = 214.0
+offset_left = 20.0
+offset_top = 28.0
+offset_right = 710.0
+offset_bottom = 161.0
 mouse_filter = 2
-
-[node name="StarLeft" type="TextureRect" parent="LogoContainer"]
-layout_mode = 0
-offset_left = 18.0
-offset_top = 34.0
-offset_right = 68.0
-offset_bottom = 84.0
-texture = ExtResource("14_star")
-expand_mode = 1
-stretch_mode = 5
-
-[node name="StarRight" type="TextureRect" parent="LogoContainer"]
-layout_mode = 0
-offset_left = 626.0
-offset_top = 38.0
-offset_right = 670.0
-offset_bottom = 82.0
-texture = ExtResource("14_star")
-expand_mode = 1
-stretch_mode = 5
 
 [node name="Eyebrow" type="Label" parent="LogoContainer"]
 layout_mode = 0
-offset_left = 80.0
-offset_top = 0.0
-offset_right = 610.0
-offset_bottom = 32.0
-theme_override_colors/font_color = Color(0.8, 1, 0.48, 1)
+offset_left = 60.0
+offset_top = 97.0
+offset_right = 630.0
+offset_bottom = 129.0
+theme_override_colors/font_color = Color(0.86,1,0.79,1)
 theme_override_colors/font_outline_color = Color(0.02, 0.12, 0.06, 1)
 theme_override_constants/outline_size = 6
 theme_override_font_sizes/font_size = 22
@@ -265,13 +244,13 @@ horizontal_alignment = 1
 [node name="Title" type="Label" parent="LogoContainer"]
 layout_mode = 0
 offset_left = 40.0
-offset_top = 22.0
+offset_top = 0.0
 offset_right = 650.0
-offset_bottom = 108.0
-theme_override_colors/font_color = Color(1, 0.86, 0.22, 1)
+offset_bottom = 88.0
+theme_override_colors/font_color = Color(1,0.99,0.9,1)
 theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.75)
-theme_override_colors/font_outline_color = Color(0.025, 0.24, 0.10, 1)
-theme_override_constants/shadow_offset_x = 4
+theme_override_colors/font_outline_color = Color(0.02,0.16,0.13,1)
+theme_override_constants/shadow_offset_x = 0
 theme_override_constants/shadow_offset_y = 6
 theme_override_constants/outline_size = 12
 theme_override_font_sizes/font_size = 65
@@ -281,31 +260,32 @@ horizontal_alignment = 1
 [node name="HeroGlow" type="Panel" parent="."]
 visible = false
 layout_mode = 0
-offset_left = 92.0
-offset_top = 220.0
-offset_right = 596.0
-offset_bottom = 680.0
+offset_left = 203.0
+offset_top = 161.0
+offset_right = 527.0
+offset_bottom = 485.0
 modulate = Color(0.55, 1, 0.42, 0.18)
 theme_override_styles/panel = SubResource("StyleHeroTag")
 mouse_filter = 2
 
 [node name="HeroPortrait" type="TextureRect" parent="."]
 layout_mode = 0
-offset_left = 38.0
-offset_top = 178.0
-offset_right = 650.0
-offset_bottom = 704.0
+offset_left = 204.0
+offset_top = 165.0
+offset_right = 526.0
+offset_bottom = 477.0
 texture = ExtResource("4_captain")
 expand_mode = 1
 stretch_mode = 5
 mouse_filter = 2
+texture_filter = 2
 
 [node name="HeroBadge" type="PanelContainer" parent="."]
 layout_mode = 0
-offset_left = 80.0
-offset_top = 496.0
-offset_right = 650.0
-offset_bottom = 708.0
+offset_left = 62.0
+offset_top = 491.0
+offset_right = 668.0
+offset_bottom = 684.0
 theme_override_styles/panel = SubResource("StyleHeroTag")
 mouse_filter = 2
 
@@ -319,19 +299,27 @@ mouse_filter = 2
 
 [node name="VBox" type="VBoxContainer" parent="HeroBadge/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 3
+theme_override_constants/separation = 7
 mouse_filter = 2
 
-[node name="CharacterName" type="Label" parent="HeroBadge/Margin/VBox"]
+[node name="HeroIdentity" type="HBoxContainer" parent="HeroBadge/Margin/VBox"]
 layout_mode = 2
+theme_override_constants/separation = 16
+mouse_filter = 2
+
+[node name="CharacterName" type="Label" parent="HeroBadge/Margin/VBox/HeroIdentity"]
+layout_mode = 2
+vertical_alignment = 1
 theme_override_colors/font_color = Color(1, 0.88, 0.32, 1)
 theme_override_font_sizes/font_size = 27
 text = "캡틴 에코"
 
-[node name="CharacterRole" type="Label" parent="HeroBadge/Margin/VBox"]
+[node name="CharacterRole" type="Label" parent="HeroBadge/Margin/VBox/HeroIdentity"]
 layout_mode = 2
+vertical_alignment = 1
 theme_override_colors/font_color = Color(0.85, 1.0, 0.82, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
+size_flags_horizontal = 3
 text = "자연의 길을 여는 탐험대 대장"
 autowrap_mode = 2
 
@@ -341,7 +329,7 @@ layout_mode = 2
 [node name="SkillName" type="Label" parent="HeroBadge/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.33, 0.95, 0.82, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 18
 text = "특수기술 · 자연의 돌진  |  필요 SP 3  |  타일 지정"
 autowrap_mode = 2
 
@@ -349,7 +337,7 @@ autowrap_mode = 2
 custom_minimum_size = Vector2(0, 38)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.75, 0.88, 0.88, 1)
-theme_override_font_sizes/font_size = 15
+theme_override_font_sizes/font_size = 17
 text = "자연의 길을 열어 앞쪽 1~5칸 타일로 즉시 이동합니다. 사용 후에도 주사위를 굴릴 수 있습니다."
 vertical_alignment = 1
 autowrap_mode = 2
@@ -357,9 +345,9 @@ autowrap_mode = 2
 [node name="MenuPanel" type="Control" parent="."]
 layout_mode = 0
 offset_left = 750.0
-offset_top = 68.0
+offset_top = 83.0
 offset_right = 1244.0
-offset_bottom = 704.0
+offset_bottom = 694.0
 mouse_filter = 2
 
 [node name="Shadow" type="ColorRect" parent="MenuPanel"]
@@ -388,10 +376,10 @@ mouse_filter = 2
 [node name="HeaderBanner" type="TextureRect" parent="MenuPanel"]
 layout_mode = 0
 offset_left = 54.0
-offset_top = 16.0
+offset_top = 0.0
 offset_right = 440.0
-offset_bottom = 114.0
-texture = ExtResource("8_banner")
+offset_bottom = 93.0
+texture = null
 expand_mode = 1
 stretch_mode = 0
 mouse_filter = 2
@@ -404,9 +392,9 @@ anchor_bottom = 1.0
 offset_bottom = -10.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_colors/font_color = Color(1, 0.96, 0.78, 1)
+theme_override_colors/font_color = Color(1,0.86,0.47,1)
 theme_override_colors/font_outline_color = Color(0.16, 0.06, 0.02, 1)
-theme_override_constants/outline_size = 6
+theme_override_constants/outline_size = 0
 theme_override_font_sizes/font_size = 30
 text = "모험 준비"
 horizontal_alignment = 1
@@ -420,14 +408,15 @@ offset_right = 470.0
 offset_bottom = 616.0
 theme_override_styles/panel = SubResource("StyleFormPanel")
 mouse_filter = 2
+visible = false
 
 [node name="Content" type="VBoxContainer" parent="MenuPanel"]
 layout_mode = 0
 offset_left = 38.0
-offset_top = 112.0
+offset_top = 86.0
 offset_right = 456.0
-offset_bottom = 604.0
-theme_override_constants/separation = 8
+offset_bottom = 592.0
+theme_override_constants/separation = 10
 
 [node name="NicknameLabel" type="Label" parent="MenuPanel/Content"]
 layout_mode = 2

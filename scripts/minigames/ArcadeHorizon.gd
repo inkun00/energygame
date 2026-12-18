@@ -39,14 +39,21 @@ func _draw() -> void:
 		for i in 72:
 			var p := Vector2((i*569)%1196, (i*i*31+12)%142)
 			draw_circle(p,1+i%3*0.36,Color(0.88,0.95,1,0.36+0.13*(i%4)))
-		draw_circle(Vector2(942,94),33,Color("d9e6ff1a"))
+		for radius in [68, 48, 33]:
+			draw_circle(Vector2(942, 94), radius, Color("d9e6ff12"))
 		draw_circle(Vector2(942,94),22,Color("ffeebb"))
 		draw_circle(Vector2(950,87),20,Color("3a376b"))
 	else:
+		# A pale band of high cloud leaves the interactive sun and wind indicators clear.
+		for i in 4:
+			var start := Vector2(66 + 315 * i, 52 + (i * 37) % 60)
+			draw_line(start, start + Vector2(105, 0), Color("fffae535"), 3, true)
+			draw_line(start + Vector2(38, 7), start + Vector2(130, 7), Color("fffae53d"), 2, true)
 		for i in 6:
 			var p := Vector2(fposmod(105+i*217+drift,1302.0)-57,78+(i*53)%55)
 			var w := 35.0 if i%2 else 53.0
-			var cloud := Color("fffdf5ad")
+			var cloud := Color("fffdf5cc")
+			draw_line(p + Vector2(-w * 0.72, 2), p + Vector2(w * 0.75, 2), Color("b4e6f477"), 4, true)
 			draw_colored_polygon(PackedVector2Array([p+Vector2(-w,0),p+Vector2(-w*0.64,-10),p+Vector2(-w*0.32,-11),p+Vector2.ZERO+Vector2(-6,-22),p+Vector2(13,-22),p+Vector2(w*0.54,-8),p+Vector2(w*0.8,-8),p+Vector2(w,0)]),cloud)
 			draw_line(p+Vector2(-w,6),p+Vector2(-w*0.23,6),cloud,2)
 	for depth in 3:
@@ -65,6 +72,14 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([a,b,Vector2(b.x,481),Vector2(a.x,481)]),paint)
 			if a.y < b.y:
 				draw_colored_polygon(PackedVector2Array([a,b,b+Vector2(21,54)]),paint.lightened(0.085))
+		if depth == 0 and not night:
+			# Faceted snowcaps in the distance, behind the city or the forest.
+			for i in range(1, crest.size() - 1):
+				var peak := crest[i]
+				if peak.y + 6 > minf(crest[i-1].y, crest[i+1].y): continue
+				var left := peak.lerp(crest[i-1], 0.46)
+				var right := peak.lerp(crest[i+1], 0.46)
+				draw_colored_polygon(PackedVector2Array([left, peak, right]), Color("fffde99b"))
 		if city and depth > 0:
 			for i in 38:
 				var x := i*33.0
@@ -72,10 +87,25 @@ func _draw() -> void:
 				var block := paint.darkened(0.1)
 				draw_rect(Rect2(x,roof,30,94),block)
 				draw_rect(Rect2(x+21,roof,9,94),paint.darkened(0.2))
+				if i % 4 == 1:
+					draw_rect(Rect2(x+4, roof-6, 15, 6), block)
+				draw_rect(Rect2(x, roof, 30, 2), paint.lightened(0.29))
 				for j in 3:
 					draw_rect(Rect2(x+5,roof+7+j*11,11,3),Color("ffd381") if night and (i+j)%4==0 else paint.lightened(0.22))
-		elif not city and depth == 2:
-			for i in 65:
-				var x := i*19.0
-				var h := float(12+(i*71)%40)
-				draw_colored_polygon(PackedVector2Array([Vector2(x,238-h),Vector2(x-14,243),Vector2(x+14,243)]),paint.darkened(0.09))
+		if depth == 2:
+			# A short row of park trees breaks up urban rooflines. In the mountain
+			# games use taller conifers with two shaded faces instead.
+			var count := 30 if city else 54
+			for i in count:
+				var x := i * 1200.0 / count
+				var h := float(18 + (i * 71) % 44) * (0.57 if city else 1.0)
+				var base := Vector2(x, 244 + sin(i * 0.54) * 8)
+				var crown := base - Vector2(0, h)
+				var green := paint.darkened(0.16) if night else paint.lerp(Color("1b674e"), 0.32)
+				if city:
+					draw_circle(crown, 14, green)
+					draw_rect(Rect2(crown - Vector2(3, 0), Vector2(6, h + 8)), green)
+				else:
+					var side := Vector2(h * 0.33, 0)
+					draw_colored_polygon(PackedVector2Array([crown, base + side, base - side]), green)
+					draw_colored_polygon(PackedVector2Array([crown, base + side, base]), green.darkened(0.13))
