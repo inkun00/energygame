@@ -3,6 +3,8 @@ signal goal_selected(project_index: int)
 
 ## Choosing a goal recommends a shared project; it never reserves materials.
 const UI = preload("res://scripts/ui/CommercialUI.gd")
+var material_info := preload("res://scripts/ui/MaterialInfo.gd").new()
+var material_buttons: Dictionary = {}
 var inventory_labels: Dictionary = {}
 var recipe_cards: Array[PanelContainer] = []
 var recipe_labels: Array[Label] = []
@@ -188,31 +190,43 @@ func _build_catalog() -> void:
 	header.add_child(title)
 	catalog_close_button = _button("닫기  ×", close_catalog)
 	header.add_child(catalog_close_button)
-	content.add_child(_label("내 재료로 만들 시설을 골라요. 탐험 뒤에는 친구 재료도 합쳐 함께 건설해요.", 20, UI.TEXT_MUTED))
+	content.add_child(_label("가방에서 재료를 눌러 쓰임을 알아봐요. 없는 재료도 살펴볼 수 있어요.", 20, UI.TEXT_MUTED))
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 22)
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(columns)
 	var bag_scroll := ScrollContainer.new()
-	bag_scroll.custom_minimum_size.x = 220
+	bag_scroll.custom_minimum_size.x = 280
 	bag_scroll.focus_mode = Control.FOCUS_ALL
 	bag_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bag_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	columns.add_child(bag_scroll)
 	var bag := VBoxContainer.new()
 	bag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bag.add_theme_constant_override("separation", 6)
+	bag.add_theme_constant_override("separation", 4)
 	bag_scroll.add_child(bag)
 	for id in GameManager.ITEM_DEFINITIONS:
 		var data: Dictionary = GameManager.ITEM_DEFINITIONS[id]
+		var button := Button.new()
+		button.custom_minimum_size.y = 36
+		button.tooltip_text = "%s의 쓰임 알아보기" % data.name
+		UI.apply_secondary_button(button)
+		button.pressed.connect(material_info.show_item.bind(id, button))
+		bag.add_child(button)
+		material_buttons[id] = button
 		var row := HBoxContainer.new()
-		bag.add_child(row)
-		row.add_child(_image(str(data["asset"]), Vector2(32, 32)))
-		var name_label := _label(str(data["name"]), 20)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		button.add_child(row)
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 8
+		row.offset_right = -8
+		row.add_child(_image(str(data["asset"]), Vector2(30, 30)))
+		var name_label := _label(str(data["name"]), 17)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(name_label)
-		var count := _label("0개", 20, UI.GOLD)
+		var count := _label("0개", 17, UI.GOLD)
 		row.add_child(count)
+		row.add_child(_label(" ?", 19, UI.TEAL))
 		inventory_labels[id] = count
 	var recipe_scroll := ScrollContainer.new()
 	recipe_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -276,6 +290,7 @@ func _build_catalog() -> void:
 		choose.visible = true
 		row.add_child(choose)
 		goal_buttons.append(choose)
+	catalog.add_child(material_info)
 	catalog.hide()
 
 func begin_exploration(index: int) -> void:
@@ -317,6 +332,7 @@ func open_catalog() -> void:
 
 func close_catalog() -> void:
 	var was_open := catalog.visible
+	material_info.close_if_open()
 	catalog.hide()
 	_refresh_visibility()
 	if was_open and catalog_open_button.is_visible_in_tree(): catalog_open_button.grab_focus()
@@ -326,6 +342,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func close_top_overlay() -> bool:
+	if material_info.close_if_open(): return true
 	if catalog.visible:
 		close_catalog()
 		return true

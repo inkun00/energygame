@@ -1288,6 +1288,7 @@ func _cancel_special_skill_targeting() -> void:
 
 
 func close_top_overlay() -> bool:
+	if learning_village_ui.material_info.close_if_open(): return true
 	if village_map and village_map.cancel_selection():
 		if build_instruction_label:
 			build_instruction_label.text = "시설 선택 → 빛나는 칸 클릭 · 드래그도 가능해요"

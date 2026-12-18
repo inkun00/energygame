@@ -3,7 +3,7 @@ extends SceneTree
 ## Exercises the host action dispatcher and client state-application entry points.
 ## Socket delivery is covered separately by the real four-player transport tests.
 const TRIAL = preload("res://scripts/core/VillageEnergyTrial.gd")
-const ACTIONS := ["quiz_component", "quiz_review", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish"]
+const ACTIONS := ["quiz_component", "quiz_review", "component_read", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish"]
 const LEARNING_KEYS := ["component_choices", "component_choice_serial", "team_plan", "energy_trial", "energy_trial_retries", "previous_energy_trial"]
 const EVENTS := ["component_choice_changed", "team_plan_changed", "energy_trial_changed"]
 
@@ -40,11 +40,12 @@ func _fixture(action: String) -> Dictionary:
 	_new_session()
 	var payload := {"player_idx": 1}
 	match action:
-		"quiz_component", "quiz_review":
+		"quiz_component", "quiz_review", "component_read":
 			gm._offer_quiz_component(1)
-			if action == "quiz_component":
+			if action != "quiz_review":
 				gm.finish_quiz_review(1)
 				payload["token"] = int(gm.component_choices[1]["token"])
+			if action == "quiz_component":
 				payload["item_id"] = str(gm.component_choices[1]["options"][0])
 		"team_project", "team_reason", "team_confirm":
 			gm._start_team_planning_phase()
@@ -104,6 +105,8 @@ func _test_authorization(action: String, valid: Dictionary) -> void:
 func _test_field_validation(action: String, valid: Dictionary) -> void:
 	var invalid_fields: Dictionary = {}
 	match action:
+		"component_read":
+			invalid_fields = {"token": [null, "1", 1.0, -1, 999, {}, []]}
 		"quiz_component":
 			invalid_fields = {"token": [null, "1", 1.0, -1, 999, {}, []], "item_id": [null, 1, {}, [], "unknown_part"]}
 		"team_project": invalid_fields = {"project_idx": [null, "5", 5.0, -1, 999, {}, []]}
@@ -125,6 +128,13 @@ func _test_accepted_action(action: String) -> void:
 	var original_inventory: Dictionary = gm.players[1]["inventory"].duplicate(true)
 	nm._handle_game_action(22, action, payload)
 	match action:
+		"component_read":
+			_check(gm.component_choices[1].remaining == 23.0, "Allow reading before choosing a part")
+			_reject(action, payload, "reading time cannot be added twice")
+			gm._offer_quiz_component(1)
+			_reject(action, payload, "old reading token")
+			payload.token = gm.component_choices[1].token
+			_reject(action, payload, "reading extension before choosing")
 		"quiz_component":
 			var item_id: String = payload["item_id"]
 			_check(not gm.component_choices.has(1) and int(gm.players[1]["inventory"][item_id]) == int(original_inventory[item_id]) + 1, "Owning peer receives exactly its chosen component")
@@ -318,5 +328,5 @@ func _run() -> void:
 	nm.game_peer_ids.clear()
 	gm.stop_game()
 	if failures.is_empty():
-		print("[PASS] Learning network · %d checks · seven actions, schemas, ownership, pause, duplicates, snapshots, events and restart" % checks)
+		print("[PASS] Learning network · %d checks · eight actions, schemas, ownership, pause, duplicates, snapshots, events and restart" % checks)
 	quit(0 if failures.is_empty() else 1)

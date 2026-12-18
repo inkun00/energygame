@@ -1942,7 +1942,7 @@ func _handle_game_action(sender_peer_id: int, action: String, payload: Dictionar
 	if player_idx < 0 or player_idx >= GameManager.players.size():
 		return
 	match action:
-		"quiz_component", "quiz_review", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish":
+		"quiz_component", "quiz_review", "component_read", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish":
 			if typeof(payload.get("player_idx")) != TYPE_INT or payload["player_idx"] != player_idx:
 				return
 			match action:
@@ -1951,6 +1951,9 @@ func _handle_game_action(sender_peer_id: int, action: String, payload: Dictionar
 						GameManager.choose_quiz_component(player_idx, payload["item_id"], payload["token"])
 				"quiz_review":
 					GameManager.finish_quiz_review(player_idx)
+				"component_read":
+					if typeof(payload.get("token")) == TYPE_INT:
+						GameManager.request_component_reading_time(player_idx, payload["token"])
 				"team_project":
 					if typeof(payload.get("project_idx")) == TYPE_INT:
 						GameManager.select_team_project(player_idx, payload["project_idx"])
@@ -2273,7 +2276,7 @@ func _capture_game_state_patch(event_name: String, event_args: Array) -> Diction
 	return patch
 
 func request_learning_action(action: String, payload: Dictionary) -> void:
-	if action in ["quiz_component", "quiz_review", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish"]:
+	if action in ["quiz_component", "quiz_review", "component_read", "team_project", "team_reason", "team_confirm", "trial_mode", "trial_finish"]:
 		_request_game_action(action, payload)
 
 func _add_learning_state(patch: Dictionary) -> void:

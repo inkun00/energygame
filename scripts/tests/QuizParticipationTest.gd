@@ -95,6 +95,17 @@ func _run() -> void:
 	check(planner.catalog.visible and not quiz.invitation.visible, "Catalog covers invitation")
 	check(planner.inventory_labels.solar_panel.text == "2개" and planner.recipe_cards.size() == gm.CONSTRUCTION_PROJECTS.size(), "Own parts and all plans")
 	await capture("catalog")
+	for id in gm.ITEM_DEFINITIONS:
+		var button: Button = planner.material_buttons[id]
+		var scroller := button.get_parent().get_parent() as ScrollContainer
+		scroller.ensure_control_visible(button)
+		await click(button)
+		var info: Control = planner.material_info
+		check(info.visible and info.title.text == gm.ITEM_DEFINITIONS[id].name, "Bag description for " + id)
+		check(info.explanation.text.split("\n").size() == 2 and info.picture.texture != null, "Simple description and matching picture for " + id)
+		if id == "solar_panel": await capture("info-bag")
+		await click(info.close_button)
+		check(planner.catalog.visible and not info.visible, "Return to the same bag")
 	gm._process(1.0)
 	check(gm.active_quiz_time_remaining < 26.0, "Opening the bag does not pause the quiz")
 	await click(planner.catalog_close_button)
@@ -140,6 +151,14 @@ func _run() -> void:
 	var reward: Control = main.game_board.hud.learning_village_ui
 	check(reward.option_buttons.size() == 3, "Three reward cards are displayed")
 	await capture("reward")
+	for i in 3:
+		await click(reward.info_buttons[i])
+		var id: String = reward.option_buttons[i].get_meta("item_id")
+		check(reward.material_info.visible and reward.material_info.title.text == gm.ITEM_DEFINITIONS[id].name, "Card explanation matches option")
+		if i == 0: await capture("info-reward")
+		reward.option_buttons[i].pressed.emit()
+		check(gm.component_choices.has(0) and gm.component_choices[0].remaining == 23.0, "Reading time granted once and selection blocked")
+		await click(reward.material_info.close_button)
 	var item: String = reward.option_buttons[1].get_meta("item_id")
 	var before: int = gm.players[0].inventory[item]
 	await click(reward.option_buttons[1])

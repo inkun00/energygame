@@ -1911,6 +1911,17 @@ func finish_quiz_review(player_idx: int) -> void:
 	choice["phase"] = "choosing"
 	component_choice_changed.emit(get_component_choice_state())
 
+func request_component_reading_time(player_idx: int, token: int) -> void:
+	if NetworkManager.is_online and not NetworkManager.is_host:
+		NetworkManager.request_learning_action("component_read", {"player_idx": player_idx, "token": token})
+		return
+	if not is_game_active or not component_choices.has(player_idx): return
+	var choice: Dictionary = component_choices[player_idx]
+	if choice.token != token or choice.phase != "choosing" or choice.get("extra_reading", false): return
+	choice["extra_reading"] = true
+	choice["remaining"] += 15.0
+	component_choice_changed.emit(get_component_choice_state())
+
 func choose_quiz_component(player_idx: int, item_id: String, token: int) -> bool:
 	if NetworkManager.is_online and not NetworkManager.is_host:
 		NetworkManager.request_learning_action("quiz_component", {"player_idx": player_idx, "item_id": item_id, "token": token})

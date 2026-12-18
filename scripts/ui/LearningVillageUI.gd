@@ -43,6 +43,8 @@ var content: VBoxContainer
 var footer: HBoxContainer
 var inventory_label: Label
 var option_buttons: Array[Button] = []
+var info_buttons: Array[Button] = []
+var material_info := preload("res://scripts/ui/MaterialInfo.gd").new()
 var plan_buttons: Array[Button] = []
 var plan_player_labels: Array[Label] = []
 var plan_recipe_labels: Array[Label] = []
@@ -121,6 +123,7 @@ func _ready() -> void:
 	waiting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	waiting_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	waiting_chip.add_child(waiting_label)
+	add_child(material_info)
 	GameManager.component_choice_changed.connect(_on_component_changed)
 	GameManager.team_plan_changed.connect(_on_plan_changed)
 	GameManager.energy_trial_changed.connect(_on_trial_changed)
@@ -264,6 +267,8 @@ func _show_screen(value: String) -> void:
 	$Shade.visible = visible
 	waiting_chip.hide()
 	if screen != value:
+		material_info.close_if_open()
+		info_buttons.clear()
 		screen = value
 		_clear_children(content)
 		_clear_children(footer)
@@ -300,10 +305,19 @@ func _build_component() -> void:
 	for index in range(options.size()):
 		var item_id := str(options[index])
 		var item: Dictionary = GameManager.ITEM_DEFINITIONS[item_id]
+		var card := VBoxContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_constant_override("separation", 8)
+		cards.add_child(card)
 		var button := _button("", _choose_component.bind(item_id, int(choice.get("token", -1))))
 		button.set_meta("item_id", item_id)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cards.add_child(button)
+		button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card.add_child(button)
+		var info := _button("어디에 쓰나요?", _explain_component.bind(index))
+		info.custom_minimum_size.y = 42
+		info.add_theme_font_size_override("font_size", 18)
+		card.add_child(info)
+		info_buttons.append(info)
 		var margin := MarginContainer.new()
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		margin.add_theme_constant_override("margin_left", 16)
@@ -315,7 +329,7 @@ func _build_component() -> void:
 		var stack := VBoxContainer.new()
 		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		stack.alignment = BoxContainer.ALIGNMENT_CENTER
-		stack.add_theme_constant_override("separation", 15)
+		stack.add_theme_constant_override("separation", 10)
 		margin.add_child(stack)
 		var illustration := _image(str(item["asset"]), Vector2(120, 140))
 		illustration.name = "ComponentImage"
@@ -334,10 +348,26 @@ func _build_component() -> void:
 		stack.add_child(contribution)
 		option_buttons.append(button)
 	_link_focus(option_buttons)
+	_link_focus(info_buttons)
+	for i in option_buttons.size():
+		option_buttons[i].focus_neighbor_bottom = option_buttons[i].get_path_to(info_buttons[i])
+		info_buttons[i].focus_neighbor_top = info_buttons[i].get_path_to(option_buttons[i])
+		option_buttons[i].focus_next = option_buttons[i].get_path_to(info_buttons[i])
+		info_buttons[i].focus_previous = info_buttons[i].get_path_to(option_buttons[i])
+		var next := option_buttons[(i + 1) % option_buttons.size()]
+		info_buttons[i].focus_next = info_buttons[i].get_path_to(next)
+		next.focus_previous = next.get_path_to(info_buttons[i])
 	if not option_buttons.is_empty(): call_deferred("_focus_if_visible", option_buttons[0])
+
+func _explain_component(index: int) -> void:
+	if screen != "component" or index < 0 or index >= option_buttons.size(): return
+	var choice: Dictionary = component_state["choices"][_local_index()]
+	material_info.show_item(option_buttons[index].get_meta("item_id"), info_buttons[index], ceili(choice.remaining))
+	GameManager.request_component_reading_time(_local_index(), shown_choice_token)
 
 func _update_component(choice: Dictionary) -> void:
 	timer_label.text = "%d초" % ceili(float(choice.get("remaining", 8.0)))
+	if material_info.visible: material_info.set_countdown(ceili(choice.remaining))
 	var project_idx := int(choice.get("project_idx", -1))
 	if project_idx >= 0 and project_idx < GameManager.CONSTRUCTION_PROJECTS.size():
 		subheading.text = "내 추천 시설 · %s    모둠이 함께 모은 부품으로 지어요." % GameManager.CONSTRUCTION_PROJECTS[project_idx]["name"]
@@ -358,6 +388,7 @@ func _component_use(item_id: String, preferred: int) -> String:
 	return "여분으로 모둠에 보관"
 
 func _choose_component(item_id: String, token: int) -> void:
+	if material_info.visible: return
 	GameManager.choose_quiz_component(_local_index(), item_id, token)
 
 func _picker(title: String, options: Array) -> OptionButton:
