@@ -104,7 +104,7 @@ func _host_scenario() -> void:
 	_check(gm.team_quiz_correct == 4, "four accepted correct answers counted once")
 	for player in gm.players:
 		_check(int(player["quiz_correct"]) == 1, "each player earns one quiz success")
-		_check(int(player["bonus_quiz_score"]) == 3 * gm.SPECTATOR_QUIZ_BONUS_SCORE, "early and late private peer answers are credited once")
+		_check(int(player["bonus_quiz_score"]) == 2 * gm.SPECTATOR_QUIZ_BONUS_SCORE, "one declined quiz, one early and one late answer per observer")
 	for game_id in gm.MINIGAME_DEFINITIONS:
 		results.clear()
 		gm._start_minigame(0, game_id)
@@ -240,6 +240,10 @@ func _quiz_requested(idx: int, quiz: Dictionary) -> void:
 	var answer := str(quiz["answer"])
 	var seat: int = nm.get_local_player_index()
 	if seat != idx:
+		if seat == (idx + 2) % 4:
+			nm.request_spectator_skip(idx)
+			nm.request_spectator_guess(idx, answer) # Cannot turn a decline into a bonus.
+			return
 		if seat == (idx + 1) % 4:
 			await create_timer(0.55).timeout
 			_check(gm.quiz_collecting_peers and not quiz_seats.has(idx), "host answer leaves a private window for the last reader")
@@ -288,7 +292,7 @@ func _minigame_started(data: Dictionary) -> void:
 	if nm.is_host: print("[TRACE] round %s" % data["id"])
 	var round_id := int(data["round_id"])
 	_check(data["phase"] == "ready", "round opens at human ready barrier")
-	var expected_duration := 60.0 if data["id"] == "eco_commute" else 30.0
+	var expected_duration: float = {"eco_commute": 60.0, "standby_hunt": 40.0}.get(data["id"], 30.0)
 	_check(float(data["duration"]) == expected_duration, "production round duration")
 	energy_before = _energies()
 	_send_report("start_%d" % round_id, {"seed": data["seed"], "id": data["id"], "duration": data["duration"], "round_id": round_id})

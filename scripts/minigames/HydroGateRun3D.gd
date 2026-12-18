@@ -18,20 +18,24 @@ const CITY_HOME = preload("res://assets/models/village/cottage.glb")
 const GATE_NAMES: Array[String] = ["하단", "중단", "상단"]
 const GATE_LEVELS: Array[float] = [20.0, 48.0, 72.0]
 const GATE_Y: Array[float] = [1.40, 2.90, 4.20]
-const GATE_CAPACITY: Array[float] = [30.0, 52.0, 78.0]
-const RAIN_SEGMENT_SECONDS := 5.0
+const GATE_CAPACITY: Array[float] = [12.0, 41.0, 78.0]
+const SUPPLY_PERIOD := 5.0
+# Rain builds before the second peak so there is time to climb and tap.
+const RAIN_ENDS := [5.0, 10.0, 15.0, 20.0, 22.5, 25.0, 30.0]
 const RAIN_PROFILES := [
-	[2.8, 11.0, 28.0, 1.5, 30.0, 1.2],
-	[3.0, 10.5, 30.0, 1.2, 28.5, 1.8],
-	[2.5, 12.0, 29.0, 1.8, 31.0, 1.0],
+	[2.8, 11.0, 28.0, 1.5, 8.5, 30.0, 1.2],
+	[3.0, 10.5, 30.0, 1.2, 8.5, 28.5, 1.8],
+	[2.5, 12.0, 29.0, 1.8, 8.5, 31.0, 1.0],
 ]
 const DRAIN_PER_FLOW := 0.78
 const CHARGE_PER_TAP := 0.34
 const CHARGE_DECAY_PER_SECOND := 0.5
 const CHARGE_HOLD_SECONDS := 1.0
 const HERO_RUN_SPEED := 4.1
-const HERO_JUMP_SPEED := 8.0
-const HERO_GRAVITY := 15.0
+# Preserve the jump apex (~2.07 units at 60 Hz) while shortening the trip
+# between levers, including the drop back to the middle platform.
+const HERO_JUMP_SPEED := 11.4
+const HERO_GRAVITY := 30.0
 const HERO_MIN_X := -0.10
 const HERO_MAX_X := 3.95
 const PLATFORM_LEFT: Array[float] = [-0.10, 1.55, -0.10]
@@ -40,6 +44,38 @@ const LEVER_X: Array[float] = [0.42, 3.35, 0.42]
 const LEVER_REACH := 0.75
 const SCORE_SECONDS := 0.25
 const SCORE_PER_KWH := 12.0
+# City contracts are game goals, independent of the physical kWh counter.
+# One light load, time to refill, then two peak/steady cycles.
+const CITY_MW := [0.2, 0.0, 11.0, 3.4, 9.0, 3.4]
+const SUPPLY_SECONDS := 1.5
+const SUPPLY_BONUS := 100
+
+class CitySupply:
+	var period := -1
+	var streak := 0.0
+	var fulfilled := false
+	var deliveries := 0
+
+	func advance(clock: float, dt: float, mw: float) -> void:
+		# A streak may not straddle contracts. Count only the part of this
+		# frame inside the current request, including at the final whistle.
+		if clock >= 30.0 or dt <= 0.0:
+			return
+		var index := clampi(floori((clock + 0.000001) / SUPPLY_PERIOD), 0, CITY_MW.size() - 1)
+		if index != period:
+			period = index
+			fulfilled = false
+			streak = 0.0
+		var overlap := minf(dt, (index + 1) * SUPPLY_PERIOD - clock)
+		var target := float(CITY_MW[index])
+		if target > 0 and not fulfilled:
+			streak = streak + overlap if mw >= target else 0.0
+			if streak + 0.000001 >= SUPPLY_SECONDS:
+				deliveries += 1
+				fulfilled = true
+		if dt - overlap > 0.000001 and index + 1 < CITY_MW.size():
+			advance(clock + overlap, dt - overlap, mw)
+
 const TURBINE_EFFICIENCY := 0.88
 const RESERVOIR_BOTTOM := 0.30
 const RESERVOIR_HEIGHT := 5.40
@@ -97,6 +133,7 @@ var managed_closures := 0
 var last_open_level := 0.0
 var last_open_generation := 0.0
 var highest_open_level := 0.0
+var city_supply := CitySupply.new()
 var awarded_points := 0
 var score_elapsed := 0.0
 var visual_time := 0.0
@@ -112,7 +149,7 @@ var overflowed := false
 var jump_was_down := false
 var space_was_down := false
 var close_was_down := false
-var notice := "물이 차오릅니다. 낙차가 커질 때 수문을 여세요!"
+var notice := ""
 var notice_remaining := 2.5
 
 var level_label: Label
@@ -175,6 +212,7 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	last_open_level = 0.0
 	last_open_generation = 0.0
 	highest_open_level = 0.0
+	city_supply = CitySupply.new()
 	awarded_points = 0
 	score_elapsed = 0.0
 	visual_time = 0.0
@@ -190,7 +228,7 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	jump_was_down = false
 	space_was_down = false
 	close_was_down = false
-	notice = "물이 차오릅니다. 낙차가 커질 때 수문을 여세요!"
+	notice = MINIGAME_INPUT.hint("hydro_gate", "왼쪽 하단 레버로 이동 · Space 3번으로 첫 공급을 시작해요")
 	notice_remaining = 2.5
 	result_label.visible = false
 	flash.color = Color.TRANSPARENT
@@ -303,13 +341,72 @@ static func initial_level_for_seed(seed_value: int) -> float:
 	seeded_rng.seed = seed_value
 	return seeded_rng.randf_range(32.0, 37.0)
 
+static func rain_segment(seconds: float) -> int:
+	for index in RAIN_ENDS.size():
+		if seconds + 0.000001 < RAIN_ENDS[index]:
+			return index
+	return RAIN_ENDS.size()-1
+
 static func inflow_for_time(seconds: float, seed_value: int) -> float:
 	var profile_index := posmod(seed_value, RAIN_PROFILES.size())
-	var segment := clampi(int(floor(seconds / RAIN_SEGMENT_SECONDS)), 0, RAIN_PROFILES[profile_index].size() - 1)
+	var segment := rain_segment(seconds)
 	return float(RAIN_PROFILES[profile_index][segment])
 
 static func platform_height(index: int) -> float:
 	return GATE_Y[index] - 0.17
+
+# An unmounted instance can play the same lever, movement and delayed
+# generation simulation without building a camera or sending player input.
+func simulate_rival(seed_value: int, rng: RandomNumberGenerator) -> Dictionary:
+	const STEP := 1.0 / 30.0
+	var reaction := rng.randf_range(0.18, 0.62)
+	var tap_interval := rng.randf_range(0.16, 0.32)
+	var route := [0, 2, 1, 2, 1] if rng.randf() < 0.6 else [0, 2, 2, 1]
+	var stage := 0
+	var next_move := reaction
+	var next_tap := INF
+	var close_at := INF
+	var last_floor := 0
+	var high_opens := 0
+	var opens := 0
+	rain_seed = seed_value
+	water_level = initial_level_for_seed(rain_seed)
+	hero_y = platform_height(0)
+	running = true
+	for tick in 900:
+		var gate := int(route[stage])
+		if hero_floor_index >= 0: last_floor = hero_floor_index
+		var moving := selected_gate != gate and elapsed >= next_move
+		var direction := 1.0 if gate == 1 or (gate == 2 and last_floor == 0) else -1.0
+		_advance_hero(STEP, direction if moving else 0.0, moving and hero_floor_index >= 0 and hero_floor_index < gate)
+		if open_gate >= 0:
+			var done := city_supply.fulfilled
+			var change := gate == 0 and (done or elapsed >= 5.0)
+			if gate == 2:
+				change = elapsed >= (15.0 if stage == 1 else 25.0)
+			elif gate == 1 and stage < route.size()-1:
+				change = done or water_level < 66.0
+			if change:
+				close_at = minf(close_at, elapsed + reaction)
+				if elapsed >= close_at:
+					_close_open_gate(true)
+					stage += 1
+					close_at = INF
+					next_move = elapsed + reaction
+		elif selected_gate == gate and water_level > GATE_LEVELS[gate] + 1.0:
+			next_tap = minf(next_tap, elapsed + reaction)
+			if elapsed >= next_tap:
+				_tap_selected_gate()
+				next_tap = elapsed + tap_interval
+				if open_gate >= 0:
+					opens += 1
+					if water_level >= 70.0: high_opens += 1
+					next_tap = INF
+		_advance_simulation(STEP)
+		if overflowed: break
+	finalize_generation_score()
+	return {"correct": 0 if overflowed else high_opens, "attempts": opens + managed_closures,
+		"closures": 0 if overflowed else managed_closures, "overflowed": overflowed, "score": awarded_points}
 
 func _build_viewport() -> void:
 	viewport = SubViewport.new()
@@ -518,6 +615,9 @@ func _build_overlay() -> void:
 	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(flash)
 	result_label = _overlay_label(Vector2(160, 94), Vector2(800, 172), "", Color("ffe276"), HORIZONTAL_ALIGNMENT_CENTER, 34)
+	var result_style := _bar_style(Color("102837ef"))
+	result_style.set_corner_radius_all(12)
+	result_label.add_theme_stylebox_override("normal", result_style)
 	result_label.visible = false
 
 func _process(delta: float) -> void:
@@ -588,7 +688,12 @@ func _update_station() -> void:
 	_update_visuals()
 
 func _tap_selected_gate() -> void:
-	if not running or overflowed or open_gate >= 0:
+	if not running or overflowed:
+		return
+	if open_gate >= 0:
+		if selected_gate != open_gate:
+			notice = MINIGAME_INPUT.hint("hydro_gate", "%s 레버로 돌아가 E로 먼저 닫아요." % GATE_NAMES[open_gate])
+			notice_remaining = 1.5
 		return
 	if selected_gate < 0:
 		notice = "수문 레버까지 달려가야 열 수 있어요!"
@@ -639,7 +744,10 @@ func _close_open_gate(manual: bool) -> void:
 	action_fx.play_cue(&"close", 0.95)
 	if practice_mode and manual and practice_generated_power:
 		practice_closed_gate = true
-	if manual and generated_kwh > last_open_generation + 0.05 and water_level < highest_open_level - 3.0:
+	# The small channel draws down more slowly. All gates still need
+	# measured generation and a real fall in water level before closing.
+	var drawdown := 1.5 if closed_gate == 0 else 3.0
+	if manual and generated_kwh > last_open_generation + 0.05 and water_level < highest_open_level - drawdown:
 		managed_closures += 1
 	open_gate = -1
 	notice = "%s 수문 닫힘 · 낙차를 다시 키울 수 있어요." % GATE_NAMES[closed_gate] if manual else "취수구가 드러나 수문이 닫혔어요."
@@ -670,6 +778,13 @@ func _advance_simulation(delta: float) -> void:
 		action_fx.play_cue(&"high_water", 1.25)
 	elapsed += delta
 	_release_energy(delta)
+	if not practice_mode:
+		var before := city_supply.deliveries
+		city_supply.advance(elapsed - delta, delta, delivered_mw)
+		if city_supply.deliveries > before:
+			notice = "도시 공급 성공! 1.5초 동안 필요한 전기를 보냈어요."
+			notice_remaining = 1.2
+			_flush_generation_score()
 	if open_gate >= 0 and water_level <= GATE_LEVELS[open_gate] + 1.0:
 		_close_open_gate(false)
 	score_elapsed += delta
@@ -692,16 +807,17 @@ func _overflow() -> void:
 	running = false
 	open_gate = -1
 	charge = 0.0
-	result_label.text = "댐 넘침! 게임 오버\n만든 전기 %.1f kWh" % generated_kwh
-	result_label.visible = true
-	flash.color = Color(0.94, 0.36, 0.26, VISUAL_STYLE.WARNING_FLASH_ALPHA)
+	if is_instance_valid(result_label):
+		result_label.text = "댐 넘침! 게임 오버\n만든 전기 %.1f kWh" % generated_kwh
+		result_label.visible = true
+		flash.color = Color(0.94, 0.36, 0.26, VISUAL_STYLE.WARNING_FLASH_ALPHA)
 	arcade_event.emit(0, false, "댐이 넘쳤어요! 더 일찍 수문을 열어야 합니다.", false)
 	game_over.emit(generated_kwh)
 
 func _flush_generation_score() -> void:
 	if practice_mode:
 		return
-	var points := roundi(generated_kwh * SCORE_PER_KWH) - awarded_points
+	var points := roundi(generated_kwh * SCORE_PER_KWH) + city_supply.deliveries * SUPPLY_BONUS - awarded_points
 	if points <= 0:
 		return
 	awarded_points += points
@@ -811,27 +927,55 @@ func _update_visuals() -> void:
 		gate_labels[gate_index].text = "%s · %s · %s" % [GATE_NAMES[gate_index], ["작은 수로", "중간 수로", "큰 수로"][gate_index], "열림" if opened else ("물 닿음" if submerged else "마름")]
 		gate_labels[gate_index].modulate = Color("85ffcf") if opened else (Color("ffe696") if gate_index == selected_gate else Color("d6e6e9"))
 		lever_lights[gate_index].material_override = gate_open_material if opened else (gate_selected_material if gate_index == selected_gate else gate_closed_material)
-	level_label.text = "물 높이 %d%%  %s" % [roundi(water_level), "넘침 위험!" if water_level >= 86.0 else ("↓ 방류 중" if open_gate >= 0 else "↑ 물 모으기")]
-	level_label.add_theme_color_override("font_color", Color("ff8675") if water_level >= 86.0 else Color("fff0b4"))
+	var overflow_eta := 0.0 if overflowed else projected_overflow_seconds(water_level, elapsed, rain_seed, open_gate)
+	var danger := water_level >= 86.0 and overflow_eta >= 0.0
+	var status := "방류 중" if open_gate >= 0 else "↑ 물 모으기"
+	if water_level >= 86.0:
+		status = "넘침 위험!" if danger else "높은 수위"
+	level_label.text = "물 높이 100% · 범람" if overflowed else "물 높이 %d%%  %s" % [roundi(water_level), status]
+	level_label.add_theme_color_override("font_color", Color("ff8675") if danger else Color("fff0b4"))
 	energy_label.text = "생산  %.1f kWh" % generated_kwh
 	head_label.text = "낙차  %dm" % roundi(head_for_level(water_level))
 	if selected_gate >= 0:
 		choice_label.text = "%s · %s" % [GATE_NAMES[selected_gate], MINIGAME_INPUT.hint("hydro_gate", "E 닫기") if open_gate == selected_gate else MINIGAME_INPUT.hint("hydro_gate", "Space ×3 열기")]
 	else:
 		choice_label.text = "수문 레버까지 이동하세요 · 현재 층 %d" % (hero_floor_index + 1) if hero_floor_index >= 0 else "점프해서 위층 발판에 착지하세요"
-	var overflow_eta := projected_overflow_seconds(water_level, elapsed, rain_seed, open_gate)
+	if selected_gate >= 0 and open_gate >= 0 and selected_gate != open_gate:
+		choice_label.text = "%s 레버에서 먼저 닫기" % GATE_NAMES[open_gate]
+	elif selected_gate >= 0 and open_gate < 0 and water_level <= GATE_LEVELS[selected_gate]+1.0:
+		choice_label.text = "%s · 수위 %d%% 초과 시 열림" % [GATE_NAMES[selected_gate], int(GATE_LEVELS[selected_gate])+1]
+	if overflowed:
+		warning_label.text = "댐이 넘쳐 발전을 멈췄어요"
+		forecast_label.text = "도시 공급 %d회" % city_supply.deliveries
+		control_label.text = "다음에는 폭우가 오기 전에 상단 수문을 열어요."
+		choice_label.hide()
+		charge_bar.hide()
+		charge_label.hide()
+		return
 	warning_label.text = "넘침까지 약 %.1f초%s" % [overflow_eta, " · 방류 중" if open_gate >= 0 else ""] if overflow_eta >= 0.0 else ("방류 중 · 범람 위험 낮음" if open_gate >= 0 else "종료 전 범람 위험 낮음")
-	warning_label.add_theme_color_override("font_color", Color("ff756e") if water_level >= 86.0 else Color("ffcf7d"))
-	var current_inflow := inflow_for_time(elapsed, rain_seed)
-	var next_change := RAIN_SEGMENT_SECONDS - fposmod(elapsed, RAIN_SEGMENT_SECONDS)
-	var next_inflow := inflow_for_time(elapsed + next_change + 0.01, rain_seed)
-	var save_water := open_gate >= 0 and current_inflow <= 3.0 and water_level < highest_open_level - 3.0
-	forecast_label.text = MINIGAME_INPUT.hint("hydro_gate", "소강 · E로 닫고 물 모으기") if save_water else ("%.1f초 뒤 %s" % [next_change, _rain_name(next_inflow)] if elapsed + next_change < 30.0 else "마지막 물결 · 넘침 주의")
-	forecast_label.add_theme_color_override("font_color", Color("ffe078") if save_water else (Color("ffad96") if next_inflow >= 25.0 and next_change < 3.0 else Color("eafaff")))
-	if practice_mode:
+	warning_label.add_theme_color_override("font_color", Color("ff756e") if danger else Color("ffcf7d"))
+	if not practice_mode:
+		var index := clampi(floori((elapsed + 0.000001) / SUPPLY_PERIOD), 0, CITY_MW.size()-1)
+		var change := float(RAIN_ENDS[rain_segment(elapsed)])
+		var next_inflow := inflow_for_time(change, rain_seed)
+		var target := float(CITY_MW[index])
+		var done := city_supply.period == index and city_supply.fulfilled
+		var progress := city_supply.streak if city_supply.period == index else 0.0
+		var remaining := maxf(0.0, change - elapsed)
+		var weather := "%.1f초 뒤 %s" % [remaining, _rain_name(next_inflow)] if index < CITY_MW.size()-1 else "종료 %.1f초" % remaining
+		var request := "물 모으기"
+		if done:
+			request = "공급 성공 +%d" % SUPPLY_BONUS
+		elif target > 0.0:
+			request = "목표 %.1f MW · %.1f/%.1f초" % [target, floorf(progress * 10.0) / 10.0, SUPPLY_SECONDS]
+		forecast_label.text = weather + " · " + request
+		forecast_label.add_theme_color_override("font_color", Color("90ffcf") if done else Color("fff0b4"))
+		if notice_remaining <= 0.0:
+			notice = _supply_hint(index, done)
+	else:
 		warning_label.text = "조작 연습 · 넘침 없음"
 		forecast_label.text = "점수 없는 조작 연습"
-	control_label.text = MINIGAME_INPUT.hint("hydro_gate", "A/D 이동 · W 점프 · 레버 앞 Space ×3 · E 닫기") if practice_mode else (notice if notice_remaining > 0.0 else MINIGAME_INPUT.hint("hydro_gate", "A/D 이동 · W 점프 · 레버 앞 Space ×3 · E 닫기"))
+	control_label.text = MINIGAME_INPUT.hint("hydro_gate", "A/D 이동 · W 점프 · 레버 앞 Space ×3 · E 닫기") if practice_mode else notice
 	choice_label.visible = selected_gate >= 0
 	charge_bar.visible = selected_gate >= 0 and open_gate < 0
 	charge_label.visible = charge_bar.visible
@@ -848,17 +992,33 @@ func _update_visuals() -> void:
 	charge_bar.value = charge
 	charge_bar.add_theme_stylebox_override("fill", charge_danger_style if water_level >= 86.0 else charge_normal_style)
 
+func _supply_hint(index: int, done: bool) -> String:
+	if open_gate >= 0 and selected_gate != open_gate:
+		return MINIGAME_INPUT.hint("hydro_gate", "%s 레버에서 E로 먼저 닫아야 수문을 바꿀 수 있어요." % GATE_NAMES[open_gate])
+	if index == 0 and not done:
+		return "하단에서 먼저 발전해 도시의 불을 켜요."
+	if open_gate == 2 and index in [1,2,4]:
+		return "비가 잦아들 때까지 열어 둬요. 물이 빠지면 닫고 중단으로!"
+	if index in [0,1] or (index == 3 and (done or water_level < 66.0)):
+		return MINIGAME_INPUT.hint("hydro_gate", "E로 닫아 물을 모아요. 폭우 전에 상단으로 점프!") if open_gate >= 0 else "상단으로 올라가 물이 닿으면 열어요. 폭우가 다가와요!"
+	if index in [2,4]:
+		return "폭우에는 상단에서 많은 물을 흘려보내요."
+	if open_gate == 2:
+		return MINIGAME_INPUT.hint("hydro_gate", "지금 E로 상단을 닫고 오른쪽 중단 레버로 내려가요.")
+	return "마지막까지 남은 물로 발전해요." if done else "소강 때는 중단에서 오래 발전할 수 있어요."
+
 static func _rain_name(rate: float) -> String:
 	return "폭우" if rate >= 25.0 else ("비" if rate >= 8.0 else "소강")
 
 static func dry_overflow_seconds(level: float, current_time: float, seed_value: int) -> float:
-	var remaining := maxf(0.0, 100.0 - level)
+	if level >= 100.0: return 0.0
+	var remaining := 100.0 - level
 	var cursor := current_time
 	var seconds := 0.0
 	while cursor < 30.0 and remaining > 0.0:
-		var segment_end := minf(30.0, (floor(cursor / RAIN_SEGMENT_SECONDS) + 1.0) * RAIN_SEGMENT_SECONDS)
+		var segment_end := float(RAIN_ENDS[rain_segment(cursor)])
 		var span := segment_end - cursor
-		var rate := inflow_for_time(cursor + 0.001, seed_value)
+		var rate := inflow_for_time(cursor, seed_value)
 		if remaining <= rate * span:
 			return seconds + remaining / rate
 		remaining -= rate * span
@@ -873,7 +1033,7 @@ static func projected_overflow_seconds(level: float, current_time: float, seed_v
 	var predicted_gate := opened_gate
 	var cursor := current_time
 	while cursor < 30.0:
-		var step := minf(0.10, 30.0 - cursor)
+		var step := minf(0.10, float(RAIN_ENDS[rain_segment(cursor)]) - cursor)
 		var rain := inflow_for_time(cursor + step * 0.5, seed_value)
 		var flow := flow_for_gate(predicted_level, predicted_gate)
 		predicted_level += (rain - flow * DRAIN_PER_FLOW) * step

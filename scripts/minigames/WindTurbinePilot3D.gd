@@ -11,7 +11,7 @@ const VISUAL_STYLE = preload("res://scripts/minigames/MiniGameVisualStyle.gd")
 const TURBINE_BLADE = preload("res://assets/models/wind/turbine_blade.glb")
 const TURBINE_NACELLE = preload("res://assets/models/arcade/nacelle.glb")
 const WIND_PHASE_SECONDS := 4.0
-const YAW_LIMIT := 65.0
+const YAW_LIMIT := 70.0
 const YAW_SPEED := 72.0
 const ALIGNMENT_FULL_SCORE_DEGREES := 11.0
 const WIND_ANGLES: Array[float] = [-55.0, -28.0, 0.0, 28.0, 55.0]
@@ -42,6 +42,8 @@ var rng := RandomNumberGenerator.new()
 var visual_rng := RandomNumberGenerator.new()
 var running := false
 var turbine_yaw := 0.0
+var remaining_angles: Array[float] = []
+var last_normal_angle := 0.0
 var wind_angle := 0.0
 var wind_speed := 11
 var phase_elapsed := 0.0
@@ -102,6 +104,13 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	action_fx.clear()
 	brake_was_down = false
 	yaw_choice_made = false
+	phase_index = 0
+	turbine_yaw = 0.0
+	remaining_angles.clear()
+	last_normal_angle = 0.0
+	if rotor_broken:
+		rotor_broken = false
+		_build_rotor_blades()
 	rng.seed = game_seed
 	visual_rng.seed = game_seed ^ 0x71AD
 	_spawn_hero(player_data)
@@ -586,6 +595,7 @@ func _process(delta: float) -> void:
 		generated_power = 0.0
 	else:
 		if brake_active or rotor_broken:
+			score_tick = 0.0
 			generated_power = 0.0
 		else:
 			_score_aligned_generation(delta, alignment)
@@ -675,8 +685,8 @@ func _start_next_wind_phase() -> void:
 	phase_scored = false
 	brake_active = false
 	storm_phase = phase_index % 4 == 0
-	wind_angle = WIND_ANGLES[rng.randi_range(0, WIND_ANGLES.size() - 1)]
 	if storm_phase:
+		wind_angle = WIND_ANGLES[rng.randi_range(0, WIND_ANGLES.size() - 1)]
 		action_fx.play_cue(&"gust", 1.22)
 		wind_speed = rng.randi_range(27, 32)
 		_set_wind_visual_color(Color("ff5148"))
@@ -686,6 +696,18 @@ func _start_next_wind_phase() -> void:
 		if is_instance_valid(instruction_label):
 			instruction_label.text = MINIGAME_INPUT.hint("wind_rhythm", "위험 돌풍!  SPACE를 눌러 터빈 브레이크")
 	else:
+		# All five normal directions occur before a repeat. Keep the first
+		# playable direction away from the initial centred rotor.
+		if remaining_angles.is_empty():
+			remaining_angles.assign(WIND_ANGLES)
+		var slot := rng.randi_range(0, remaining_angles.size() - 1)
+		if phase_index == 1 and remaining_angles[slot] == 0.0:
+			slot = rng.randi_range(0,1) * (remaining_angles.size()-1)
+		wind_angle = remaining_angles.pop_at(slot)
+		# A stale tap from an earlier direction cannot count as a new alignment.
+		if wind_angle != last_normal_angle:
+			yaw_choice_made = false
+		last_normal_angle = wind_angle
 		wind_speed = NORMAL_WIND_SPEEDS[rng.randi_range(0, NORMAL_WIND_SPEEDS.size() - 1)]
 		_set_wind_visual_color(Color("a9f1ff"))
 		_set_storm_overlay(false, false)
@@ -811,7 +833,7 @@ func _update_hud(alignment: float, power_percent: float) -> void:
 		elif brake_active:
 			instruction_label.text = MINIGAME_INPUT.hint("wind_rhythm", "보통 바람에는 SPACE를 놓아 발전을 이어가요")
 		elif not yaw_choice_made:
-			instruction_label.text = MINIGAME_INPUT.hint("wind_rhythm", "A/D로 한 번 조절해 시작 · 풍향에 맞추면 점수가 쌓여요")
+			instruction_label.text = MINIGAME_INPUT.hint("wind_rhythm", "새 풍향에 맞춰 A/D로 조절해 시작 · 맞춘 동안 발전해요")
 		else:
 			instruction_label.text = MINIGAME_INPUT.hint("wind_rhythm", "A/D 방향 조절 · SPACE 브레이크")
 		if phase_index % 4 == 3 and phase_elapsed >= WIND_PHASE_SECONDS - 1.0:

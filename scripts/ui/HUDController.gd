@@ -184,7 +184,7 @@ func restore_online_ui() -> void:
 		_hide_open_market_panel()
 	for project_index in village_map.pending_project_cells.keys():
 		village_map.cancel_project_placement(int(project_index))
-	adventure_planner.quiz_open = GameManager.current_state == GameManager.TurnState.RESOLVING_QUIZ and not GameManager.active_quiz_data.is_empty()
+	adventure_planner.set_quiz_player(GameManager.active_quiz_player_idx if GameManager.current_state == GameManager.TurnState.RESOLVING_QUIZ and not GameManager.active_quiz_data.is_empty() else -1)
 	if GameManager.open_market_active or GameManager.village_construction_active or not GameManager.is_game_active:
 		adventure_planner.end_exploration()
 	else:

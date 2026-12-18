@@ -47,10 +47,7 @@ func _ready() -> void:
 	GameManager.dice_rolled.connect(func(idx: int, _value: int): record_step("dice", idx))
 	GameManager.tile_item_collected.connect(func(_tile: int, idx: int, _item: String): record_step("pickup", idx))
 	GameManager.special_skill_completed.connect(func(idx: int): record_step("skill", idx))
-	GameManager.quiz_requested.connect(func(_idx: int, _data: Dictionary):
-		quiz_open = true
-		close_catalog()
-		_refresh_visibility())
+	GameManager.quiz_requested.connect(func(idx: int, _data: Dictionary): set_quiz_player(idx))
 	GameManager.quiz_resolved.connect(func(_idx: int, _correct: bool):
 		quiz_open = false
 		_refresh_visibility())
@@ -302,6 +299,12 @@ func end_exploration() -> void:
 	close_catalog()
 	_refresh_visibility()
 
+func set_quiz_player(index: int) -> void:
+	quiz_open = index >= 0 and index == local_index
+	if quiz_open: close_catalog()
+	refresh(inventory)
+	_refresh_visibility()
+
 func open_catalog() -> void:
 	if not exploration_active or quiz_open: return
 	catalog.show()
@@ -316,7 +319,7 @@ func close_catalog() -> void:
 	var was_open := catalog.visible
 	catalog.hide()
 	_refresh_visibility()
-	if was_open and exploration_active: catalog_open_button.grab_focus()
+	if was_open and catalog_open_button.is_visible_in_tree(): catalog_open_button.grab_focus()
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and close_top_overlay():
@@ -393,7 +396,7 @@ func refresh(new_inventory: Dictionary) -> void:
 		if int(count) > 0:
 			has_material = true
 			break
-	var first_action := not first_roll_made and not has_material and selected_goal < 0 and GameManager.total_turns == 0
+	var first_action := not first_roll_made and not has_material and selected_goal < 0 and GameManager.total_turns == 0 and GameManager.active_quiz_player_idx < 0
 	heading_label.text = "팀 목표" if first_action else "내 재료"
 	goal_name.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL if first_action else Control.SIZE_FILL
 	summary_spacer.visible = not first_action and not summary_expanded

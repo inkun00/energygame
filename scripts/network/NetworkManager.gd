@@ -1723,6 +1723,9 @@ func _matches_quiz_turn(payload: Dictionary) -> bool:
 func request_spectator_guess(target_idx: int, choice: String) -> void:
 	_request_game_action("spectator_guess", {"target_idx": target_idx, "choice": choice, "turn": GameManager.total_turns, "quiz_id": GameManager.active_quiz_data.get("id", "")})
 
+func request_spectator_skip(target_idx: int) -> void:
+	_request_game_action("spectator_skip", {"target_idx": target_idx, "turn": GameManager.total_turns, "quiz_id": GameManager.active_quiz_data.get("id", "")})
+
 
 func request_special_skill(player_idx: int, target_index: int) -> void:
 	_request_game_action("special_skill", {"player_idx": player_idx, "target_index": target_index})
@@ -1983,6 +1986,9 @@ func _handle_game_action(sender_peer_id: int, action: String, payload: Dictionar
 		"spectator_guess":
 			if not _matches_quiz_turn(payload): return
 			GameManager.submit_spectator_quiz_guess(player_idx, int(payload.get("target_idx", -1)), str(payload.get("choice", "")))
+		"spectator_skip":
+			if not _matches_quiz_turn(payload): return
+			GameManager.skip_spectator_quiz(player_idx, int(payload.get("target_idx", -1)))
 		"special_skill":
 			if int(payload.get("player_idx", -1)) == player_idx:
 				GameManager.use_special_skill(player_idx, int(payload.get("target_index", -1)))

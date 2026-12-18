@@ -38,6 +38,7 @@ const VillageChallenge = preload("res://scripts/core/VillageChallenge.gd")
 const EnergyTrial = preload("res://scripts/core/VillageEnergyTrial.gd")
 var component_choices: Dictionary = {}
 var component_choice_serial := 0
+var _last_component_options: Dictionary = {}
 var team_plan: Dictionary = {"active": false, "remaining": 20.0, "choices": {}, "ready": {}, "weather": "clear", "request": 0, "reasons": {}}
 var energy_trial: Dictionary = {}
 var energy_trial_retries := 0
@@ -147,7 +148,8 @@ const MINIGAME_DEFINITIONS := {
 	},
 	"standby_hunt": {
 		"id": "standby_hunt", "icon": "🔌", "title": "대기전력 플러그 레이스",
-		"objective": "거실에서 차고까지 방을 지나며 대기 중인 기기의 플러그를 뽑아 0 W로 만드세요.",
+		"duration": 40.0,
+		"objective": "40초 동안 거실에서 차고까지 방을 지나며 대기 중인 기기의 플러그를 뽑아 0 W로 만드세요.",
 		"lesson": "꺼진 기기의 플러그를 뽑으면 대기전력이 0 W가 됩니다. 작동 중인 스피커·토스터·냉장고 등의 전원을 끄면 안 됩니다.",
 		"input_hint": "A/D 이동 · W/↑ 점프 · Space 플러그 뽑기", "accent": "ff9f68",
 		"controls": [
@@ -159,16 +161,16 @@ const MINIGAME_DEFINITIONS := {
 	},
 	"hydro_gate": {
 		"id": "hydro_gate", "icon": "💧", "title": "수력 발전 낙차 타이밍",
-		"objective": "비 예보를 보고 발판을 달리고 점프해 수문에 도착하세요. 연타로 열고 직접 닫아 낙차를 지키며 발전하되, 넘치면 게임 오버!",
+		"objective": "하단에서 시작해 폭우에는 상단, 비가 잦아들면 중단으로 옮겨요. 목표 출력 이상을 1.5초 지키면 구간마다 100점을 더 받아요.",
 		"lesson": "수면과 터빈 출구의 낙차와 물의 유량이 발전량을 결정합니다. 방류를 오래 하면 물이 줄어 다음 발전의 낙차가 작아지고, 폭우 전에 너무 늦게 열면 넘칩니다.",
 		"input_hint": "A/D 이동 · W 점프 · Space 연타로 개방 · E 닫기", "accent": "58bfff",
 		"controls": [
 			{"key": "A / D (← / →)", "action": "발판 좌우 이동"},
-			{"key": "W / ↑", "action": "상하 발판 점프"},
+			{"key": "W / ↑", "action": "위 발판으로 점프"},
 			{"key": "Space (연타)", "action": "수문 레버 앞에서 수문 개방"},
-			{"key": "E", "action": "개방된 수문 닫기 (물 모으기)"}
+			{"key": "E", "action": "같은 레버에서 닫고 이동"}
 		],
-		"tip": "발전량은 낙차와 유량에 함께 달려 있어요. 높은 수문이 늘 유리하지는 않아요. 수위와 비 예보를 보고, 넘치기 전에 열어요."
+		"tip": "같은 레버에서 닫고 다른 층으로 이동해요. 낙차와 유량이 클수록 전기를 더 만들어요. 물이 넘치면 끝나요."
 	},
 	"energy_sort": {
 		"id": "energy_sort", "icon": "⚡", "title": "에너지 배송 레이스",
@@ -179,7 +181,7 @@ const MINIGAME_DEFINITIONS := {
 			{"key": "A / ←", "action": "왼쪽 배송장 (재생에너지: 햇빛·바람·물)"},
 			{"key": "D / →", "action": "오른쪽 배송장 (화석연료: 석탄·석유·가스)"}
 		],
-		"tip": "처음에 맞히면 +90점, 틀리면 -30점이에요. 틀린 물건은 이유를 읽고 다시 골라요. 고친 답은 점수 없이 연습해요."
+		"tip": "처음 두 물건만 답이 보여요. 첫 선택이 맞으면 +90점, 틀리면 -30점이에요. 다시 고친 답은 연습이에요."
 	},
 	"battery_relay": {
 		"id": "battery_relay", "icon": "🔋", "title": "배터리 에너지 왕복",
@@ -190,7 +192,7 @@ const MINIGAME_DEFINITIONS := {
 			{"key": "A / ←", "action": "왼쪽 태양광 발전소 이동"},
 			{"key": "D / →", "action": "오른쪽 도시 전력망 이동"}
 		],
-		"tip": "빈 배터리에 먼저 저장해요(+20점). 흐려서 전기가 부족할 때 도시로 보내요(+80점). 맑을 때는 저장 전기를 아껴요."
+		"tip": "저장하면 +20점, 흐릴 때 부족한 전기를 보내면 +80점이에요. 남은 전기는 가운데 배터리에 돌려놓아요."
 	},
 	"eco_commute": {
 		"id": "eco_commute", "icon": "🚌", "title": "함께 타는 통학 버스",
@@ -1253,6 +1255,10 @@ func submit_network_minigame_score(player_idx: int, score: Variant, learning_sta
 			for gate_index in range(HYDRO_GATE_RUN.GATE_LEVELS.size()):
 				peak_power = maxf(peak_power, HYDRO_GATE_RUN.power_for_gate(100.0, gate_index))
 			ceiling = ceili(peak_power * 1000.0 * (elapsed + MINIGAME_NETWORK_CLOCK_TOLERANCE_SECONDS) / 3600.0 * HYDRO_GATE_RUN.SCORE_PER_KWH)
+			for index in HYDRO_GATE_RUN.CITY_MW.size():
+				var earliest: float = index * HYDRO_GATE_RUN.SUPPLY_PERIOD + HYDRO_GATE_RUN.SUPPLY_SECONDS
+				if HYDRO_GATE_RUN.CITY_MW[index] > 0 and earliest <= elapsed + MINIGAME_NETWORK_CLOCK_TOLERANCE_SECONDS:
+					ceiling += HYDRO_GATE_RUN.SUPPLY_BONUS
 		"energy_sort":
 			ceiling = correct * ENERGY_SOURCE_SORT.CORRECT_POINTS
 		"battery_relay":
@@ -1274,15 +1280,7 @@ func submit_network_minigame_score(player_idx: int, score: Variant, learning_sta
 
 func _earliest_hydro_overflow_seconds() -> float:
 	var seed_value := int(active_minigame.get("seed", 0))
-	var remaining_water := 100.0 - HYDRO_GATE_RUN.initial_level_for_seed(seed_value)
-	var seconds := 0.0
-	for _segment in range(HYDRO_GATE_RUN.RAIN_PROFILES[0].size()):
-		var inflow := HYDRO_GATE_RUN.inflow_for_time(seconds, seed_value)
-		if remaining_water <= inflow * HYDRO_GATE_RUN.RAIN_SEGMENT_SECONDS:
-			return seconds + remaining_water / inflow
-		remaining_water -= inflow * HYDRO_GATE_RUN.RAIN_SEGMENT_SECONDS
-		seconds += HYDRO_GATE_RUN.RAIN_SEGMENT_SECONDS
-	return seconds
+	return HYDRO_GATE_RUN.dry_overflow_seconds(HYDRO_GATE_RUN.initial_level_for_seed(seed_value), 0.0, seed_value)
 
 func submit_minigame_score(player_idx: int, score: int, learning_stats: Dictionary = {}, round_id: int = -1) -> bool:
 	if active_minigame.is_empty() or str(active_minigame.get("phase", "")) != "playing":
@@ -1409,18 +1407,14 @@ func _generate_ai_minigame_score(player_idx: int) -> int:
 			else:
 				stable_time = 0.0
 			phase_elapsed += STEP
-			if phase_elapsed >= SMART_GRID_BALANCE.DEMAND_PHASE_SECONDS:
+			if phase_elapsed + 0.000001 >= SMART_GRID_BALANCE.DEMAND_PHASE_SECONDS:
 				if phase_adjusted and not phase_scored:
 					attempts += 1
 				phase_elapsed = 0.0
 				phase_scored = false
 				phase_adjusted = false
 				stable_time = 0.0
-				var event: Dictionary = SMART_GRID_BALANCE.DEMAND_EVENTS[demand_rng.randi_range(0, SMART_GRID_BALANCE.DEMAND_EVENTS.size() - 1)]
-				var previous_target := demand_target
-				demand_target = clampf(demand_target + float(event["delta"]), 30.0, 110.0)
-				if is_equal_approx(previous_target, demand_target):
-					phase_adjusted = ever_adjusted
+				demand_target += float(SMART_GRID_BALANCE.next_event(demand_rng, demand_target)["delta"])
 		var average_gap := gap_integral / 30.0
 		_record_ai_simulation_stats(stable_phases, attempts)
 		_last_ai_minigame_stats["grid_average_gap"] = average_gap
@@ -1451,63 +1445,12 @@ func _generate_ai_minigame_score(player_idx: int) -> int:
 		_record_ai_simulation_stats(successful_cuts, cuts)
 		return maxi(0, simulated_score)
 	if str(active_minigame.get("id", "")) == "hydro_gate":
-		# AI도 플레이어와 같은 강우·시작 수위를 겪고, 수문까지 이동한 뒤
-		# 연타로 열고 방류를 멈추는 시점을 판단합니다.
-		var water_level := HYDRO_GATE_RUN.initial_level_for_seed(round_seed)
-		var generated_kwh := 0.0
-		var open_gate := -1
-		var open_start_level := 0.0
-		var open_elapsed := 0.0
-		var charge := 0.0
-		var timing_skill := rng.randf_range(0.58, 0.92)
-		var target_level := lerpf(68.0, 75.0, timing_skill) + rng.randf_range(-2.0, 2.0)
-		var mash_rate := lerpf(6.0, 9.5, timing_skill)
-		var station := 1
-		var target_gate := 1
-		var travel_remaining := lerpf(2.8, 1.8, timing_skill)
-		var opened_gates := 0
-		var managed_closures := 0
-		var overflowed := false
-		const STEP := 0.05
-		for tick in range(600):
-			var elapsed := float(tick) * STEP
-			var overflow_eta := HYDRO_GATE_RUN.dry_overflow_seconds(water_level, elapsed, round_seed)
-			if open_gate < 0:
-				if travel_remaining > 0.0:
-					travel_remaining -= STEP
-					if travel_remaining <= 0.0:
-						station = target_gate
-				elif water_level >= target_level or (overflow_eta >= 0.0 and overflow_eta < 2.0):
-					if water_level > HYDRO_GATE_RUN.GATE_LEVELS[station] + 1.0:
-						charge += STEP * mash_rate * HYDRO_GATE_RUN.CHARGE_PER_TAP
-						if charge >= 1.0:
-							opened_gates += 1
-							open_gate = station
-							open_start_level = water_level
-							open_elapsed = 0.0
-							charge = 0.0
-			var flow := HYDRO_GATE_RUN.flow_for_gate(water_level, open_gate)
-			generated_kwh += HYDRO_GATE_RUN.power_for_gate(water_level, open_gate) * 1000.0 * STEP / 3600.0
-			water_level += (HYDRO_GATE_RUN.inflow_for_time(elapsed + STEP * 0.5, round_seed) - flow * HYDRO_GATE_RUN.DRAIN_PER_FLOW) * STEP
-			if open_gate >= 0:
-				open_elapsed += STEP
-				var can_rebuild_head := HYDRO_GATE_RUN.inflow_for_time(elapsed, round_seed) < 13.0 or water_level < 70.0
-				var ready_to_close := open_elapsed > lerpf(1.5, 2.3, timing_skill) and water_level < open_start_level - lerpf(5.0, 9.0, timing_skill)
-				if water_level <= HYDRO_GATE_RUN.GATE_LEVELS[open_gate] + 1.0 or (can_rebuild_head and ready_to_close):
-					# 마른 수문 자동 정지는 플레이어가 닫아 낙차를 다시 확보한 행동이 아닙니다.
-					if water_level > HYDRO_GATE_RUN.GATE_LEVELS[open_gate] + 1.0 and can_rebuild_head and ready_to_close:
-						managed_closures += 1
-					open_gate = -1
-					var predicted_level := water_level + HYDRO_GATE_RUN.inflow_for_time(elapsed + 1.5, round_seed) * 2.0
-					target_gate = 2 if predicted_level >= 85.0 and water_level >= 65.0 else 1
-					travel_remaining = absf(float(target_gate - station)) * lerpf(2.2, 1.5, timing_skill)
-					target_level = (lerpf(81.0, 87.0, timing_skill) if target_gate == 2 else lerpf(67.0, 75.0, timing_skill)) + rng.randf_range(-2.0, 2.0)
-			if water_level >= 100.0:
-				overflowed = true
-				break
-		_record_ai_simulation_stats(0 if overflowed else opened_gates, opened_gates + managed_closures, -1, 0 if overflowed else managed_closures)
-		_last_ai_minigame_stats["hydro_overflowed"] = overflowed
-		return clampi(roundi(generated_kwh * HYDRO_GATE_RUN.SCORE_PER_KWH), 0, MINIGAME_SCORE_LIMIT)
+		var rival := HYDRO_GATE_RUN.new()
+		var result := rival.simulate_rival(round_seed, rng)
+		rival.free()
+		_record_ai_simulation_stats(result.correct, result.attempts, -1, result.closures)
+		_last_ai_minigame_stats["hydro_overflowed"] = result.overflowed
+		return clampi(result.score, 0, MINIGAME_SCORE_LIMIT)
 	if str(active_minigame.get("id", "")) == "energy_sort":
 		# AI도 같은 순서의 6종 원천을 30초간 실제 배송 횟수와 구분 정확도로 판정합니다.
 		var knowledge := rng.randf_range(0.67, 0.89)
@@ -1532,27 +1475,30 @@ func _generate_ai_minigame_score(player_idx: int) -> int:
 		_record_ai_simulation_stats(correct_deliveries, first_attempts + retry_cost, first_attempts)
 		return clampi(score_total, 0, MINIGAME_SCORE_LIMIT)
 	if str(active_minigame.get("id", "")) == "battery_relay":
-		# AI도 같은 5초 햇빛/구름 주기에 따라 발전소↔배터리↔도시를 왕복합니다.
+		# Approximate a round trip, consuming the city's reserve on the same
+		# weather clock. No second delivery once the remaining need is covered.
 		var battery_units := BATTERY_SHUTTLE.INITIAL_CHARGE
 		var score_total := 0
-		var pace := rng.randf_range(0.58, 0.90)
 		var stored_units := 0
 		var supplied_units := 0
-		for phase_index in range(30):
-			var possible_trips := clampi(roundi(1.0 + pace * 2.0 + rng.randf_range(-0.55, 0.45)), 1, 3)
-			if phase_index % 2 != 0:
-				continue # A shuttle trip needs about two seconds.
-			possible_trips = 1
-			if BATTERY_SHUTTLE.is_sunny_at(float(phase_index), round_seed):
-				var stored := mini(possible_trips, BATTERY_SHUTTLE.BATTERY_CAPACITY - battery_units)
-				stored_units += stored
-				battery_units += stored
-				score_total += stored * BATTERY_SHUTTLE.STORE_POINTS
-			else:
-				var supplied := mini(possible_trips, battery_units)
-				supplied_units += supplied
-				battery_units -= supplied
-				score_total += supplied * BATTERY_SHUTTLE.SUPPLY_POINTS
+		var reserve := 0.0
+		var trip := rng.randf_range(1.5, 2.2)
+		var arrival := trip
+		for tick in range(1, 300):
+			var clock := tick * 0.1
+			var phase := BATTERY_SHUTTLE.phase_for_time(clock, round_seed)
+			reserve = maxf(0.0, reserve - float(phase.demand) * 0.22 * 0.1)
+			if clock < arrival: continue
+			if phase.sunny and battery_units < BATTERY_SHUTTLE.BATTERY_CAPACITY:
+				stored_units += 1
+				battery_units += 1
+				score_total += BATTERY_SHUTTLE.STORE_POINTS
+			elif battery_units > 0 and BATTERY_SHUTTLE.needs_delivery(phase, reserve):
+				supplied_units += 1
+				battery_units -= 1
+				reserve = minf(3.0, reserve + 1.0)
+				score_total += BATTERY_SHUTTLE.SUPPLY_POINTS
+			arrival += trip
 		_record_ai_simulation_stats(supplied_units, stored_units + supplied_units)
 		return clampi(score_total, 0, MINIGAME_SCORE_LIMIT)
 	if str(active_minigame.get("id", "")) == "eco_commute":
@@ -1662,7 +1608,10 @@ func has_minigame_goal_actions(game_id: String, score: int, stats: Dictionary) -
 	match game_id:
 		"solar_align":
 			return correct >= 3 and concept_attempts >= correct and float(correct) / float(concept_attempts) >= 0.6
-		"energy_sort", "standby_hunt", "heat_leak":
+		"energy_sort":
+			# The first two deliveries display the answers.
+			return correct >= 3 and concept_attempts >= correct and float(correct) / float(concept_attempts) >= 0.6
+		"standby_hunt", "heat_leak":
 			return correct >= 2 and concept_attempts >= correct and float(correct) / float(concept_attempts) >= 0.6
 		"hydro_gate":
 			return correct >= 1 and int(stats.get("hydro_managed_closures", 0)) >= 1
@@ -1752,6 +1701,12 @@ func _complete_minigame_turn(round_id: int) -> void:
 	end_turn()
 
 func submit_spectator_quiz_guess(observer_idx: int, target_idx: int, choice: String) -> Dictionary:
+	return _respond_to_quiz_invite(observer_idx, target_idx, choice, false)
+
+func skip_spectator_quiz(observer_idx: int, target_idx: int) -> bool:
+	return _respond_to_quiz_invite(observer_idx, target_idx, "", true)["accepted"]
+
+func _respond_to_quiz_invite(observer_idx: int, target_idx: int, choice: String, skip: bool) -> Dictionary:
 	var result := {"accepted": false}
 	if not is_game_active or current_state != TurnState.RESOLVING_QUIZ or target_idx != active_quiz_player_idx:
 		return result
@@ -1759,11 +1714,13 @@ func submit_spectator_quiz_guess(observer_idx: int, target_idx: int, choice: Str
 		return result
 	if observer_idx == target_idx or bool(players[observer_idx].get("is_ai", false)):
 		return result
-	if active_spectator_quiz_attempts.has(observer_idx) or choice not in active_quiz_data.get("options", []):
+	if active_spectator_quiz_attempts.has(observer_idx) or (not skip and choice not in active_quiz_data.get("options", [])):
 		return result
 
-	active_spectator_quiz_attempts[observer_idx] = true
-	_private_spectator_answers[observer_idx] = choice
+	# A missing key is undecided. False declines this quiz, true seals an answer.
+	active_spectator_quiz_attempts[observer_idx] = not skip
+	if not skip:
+		_private_spectator_answers[observer_idx] = choice
 	result["accepted"] = true
 	quiz_response_window_changed.emit()
 	if quiz_collecting_peers and not _awaiting_quiz_peers():
@@ -1869,6 +1826,7 @@ func _reset_learning_flow() -> void:
 	_clear_private_quiz()
 	team_parts.clear()
 	component_choices.clear()
+	_last_component_options.clear()
 	component_choice_serial = 0
 	team_plan = {"active": false, "remaining": 20.0, "choices": {}, "ready": {}, "weather": "clear", "request": 0, "reasons": {}}
 	energy_trial.clear()
@@ -1912,26 +1870,33 @@ func get_energy_trial_state() -> Dictionary:
 
 func _component_options(player_idx: int) -> Array[String]:
 	var options: Array[String] = []
-	var goals: Array = [int((team_plan.get("choices", {}) as Dictionary).get(player_idx, [0, 3, 2, 4][player_idx % 4]))]
-	for goal in (team_plan.get("choices", {}) as Dictionary).values():
-		if not int(goal) in goals:
-			goals.append(int(goal))
-	var inventory := get_team_inventory()
-	for goal in goals:
-		if int(goal) < 0 or int(goal) >= CONSTRUCTION_PROJECTS.size() or int(goal) in built_project_ids:
-			continue
-		var recipe: Dictionary = CONSTRUCTION_PROJECTS[int(goal)]["requirements"]
+	var pool := ITEM_DEFINITIONS.keys()
+	pool.shuffle()
+	var goal := int(team_plan.get("choices", {}).get(player_idx, -1))
+	if goal >= 0 and goal < CONSTRUCTION_PROJECTS.size() and goal not in built_project_ids:
+		# Reserve one slot for the chosen project's main missing part.
+		var inventory := get_team_inventory()
+		var recipe: Dictionary = CONSTRUCTION_PROJECTS[goal]["requirements"]
 		for item in recipe:
-			if int(inventory.get(item, 0)) < int(recipe[item]) and not str(item) in options:
+			if int(inventory.get(item, 0)) < int(recipe[item]):
 				options.append(str(item))
-	for item in ["solar_panel", "battery", "smart_grid", "hydro_turbine", "insulation"]:
-		if not item in options:
-			options.append(item)
-	return options.slice(0, 3)
+				pool.erase(item)
+				break
+	var previous: Array = _last_component_options.get(player_idx, [])
+	for item in pool:
+		# A different order of the same three cards still counts as a repeat.
+		if options.size() == 2 and item in previous and options[0] in previous and options[1] in previous:
+			continue
+		options.append(item)
+		if options.size() == 3: break
+	options.shuffle()
+	return options
 
 func _offer_quiz_component(player_idx: int) -> void:
 	component_choice_serial += 1
-	component_choices[player_idx] = {"token": component_choice_serial, "options": _component_options(player_idx), "phase": "waiting", "remaining": 8.0, "project_idx": int((team_plan["choices"] as Dictionary).get(player_idx, [0, 3, 2, 4][player_idx % 4]))}
+	var options := _component_options(player_idx)
+	_last_component_options[player_idx] = options.duplicate()
+	component_choices[player_idx] = {"token": component_choice_serial, "options": options, "phase": "waiting", "remaining": 8.0, "project_idx": int(team_plan["choices"].get(player_idx, -1))}
 	component_choice_changed.emit(get_component_choice_state())
 
 func finish_quiz_review(player_idx: int) -> void:

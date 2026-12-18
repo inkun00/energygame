@@ -26,6 +26,17 @@ var spectator_elapsed: float = 0.0
 var spectator_stage: int = -1
 var spectator_failsafe_requested := false
 var spectator_guess_submitted := false
+var spectator_joined := false
+var spectator_skipped := false
+var invitation: PanelContainer
+var invitation_title: Label
+var invitation_timer: Label
+var join_button: Button
+var skip_button: Button
+var bag_button: Button
+var quiz_bag_button: Button
+var quiz_skip_button: Button
+var planner: Control
 var private_spectator_choice := ""
 var spectator_guess_correct := false
 var spectator_bonus_score := 0
@@ -58,6 +69,7 @@ func _local_player_index() -> int:
 
 func _ready() -> void:
 	_apply_commercial_ui()
+	_build_invitation()
 	visible = false
 	if GameManager and not GameManager.quiz_resolved.is_connected(_on_game_quiz_resolved):
 		GameManager.quiz_resolved.connect(_on_game_quiz_resolved)
@@ -81,11 +93,124 @@ func _ready() -> void:
 		if str(choice.get("phase", "")) == "choosing": cancel_quiz())
 
 
+func bind_planner(board_planner: Control) -> void:
+	planner = board_planner
+	planner.catalog.visibility_changed.connect(_on_catalog_changed)
+
+func _on_catalog_changed() -> void:
+	if not visible or target_player_idx == _local_player_index(): return
+	_refresh_quiz_surface()
+	if not planner.catalog.visible:
+		call_deferred("_focus_quiz")
+
+func _refresh_quiz_surface() -> void:
+	# Keep the clock running while the separate HUD layer owns pointer input.
+	var browsing: bool = is_instance_valid(planner) and planner.catalog.visible and target_player_idx != _local_player_index()
+	var inviting := spectator_mode and not spectator_joined
+	invitation.visible = visible and inviting and not browsing
+	panel.visible = not inviting and not browsing
+	$Dimmer.visible = panel.visible
+	mouse_filter = Control.MOUSE_FILTER_STOP if panel.visible else Control.MOUSE_FILTER_IGNORE
+	quiz_skip_button.visible = spectator_mode and not spectator_guess_submitted
+	quiz_bag_button.visible = spectator_mode and is_instance_valid(planner)
+	bag_button.visible = is_instance_valid(planner)
+	title_label.offset_left = 200 if spectator_mode else 0
+	title_label.offset_right = -title_label.offset_left
+
+func _focus_quiz() -> void:
+	if not is_visible_in_tree(): return
+	if invitation.visible:
+		join_button.grab_focus()
+	elif panel.visible:
+		if result_visible:
+			next_button.grab_focus()
+		elif (is_active or _can_submit_spectator_guess()) and choice_container.get_child_count() > 0:
+			choice_container.get_child(0).grab_focus()
+		elif quiz_bag_button.visible:
+			quiz_bag_button.grab_focus()
+
+func _join_quiz() -> void:
+	if not visible or not invitation.visible or not _can_submit_spectator_guess(): return
+	spectator_joined = true
+	_refresh_quiz_surface()
+	_focus_quiz()
+
+func _skip_quiz() -> void:
+	if not visible or not _can_submit_spectator_guess(): return
+	spectator_skipped = true
+	spectator_joined = false
+	hide()
+	if NetworkManager.is_online:
+		NetworkManager.request_spectator_skip(target_player_idx)
+	else:
+		GameManager.skip_spectator_quiz(_local_player_index(), target_player_idx)
+	if is_instance_valid(planner) and planner.catalog_open_button.is_visible_in_tree():
+		planner.catalog_open_button.grab_focus()
+
+func _open_bag() -> void:
+	if visible and spectator_mode and is_instance_valid(planner):
+		planner.open_catalog()
+
+func _invite_action(parent: Control, caption: String, action: Callable, primary := false) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size = Vector2(150, 46)
+	button.add_theme_font_size_override("font_size", 18)
+	if primary: UI.apply_primary_button(button)
+	else: UI.apply_secondary_button(button)
+	button.pressed.connect(action)
+	parent.add_child(button)
+	return button
+
+func _build_invitation() -> void:
+	invitation = PanelContainer.new()
+	invitation.name = "SpectatorInvitation"
+	invitation.add_theme_stylebox_override("panel", UI.padded_panel(UI.PANEL, UI.TEAL_DARK, 22, 16))
+	add_child(invitation)
+	invitation.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	invitation.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	invitation.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 10)
+	invitation.add_child(stack)
+	invitation_title = Label.new()
+	invitation_title.custom_minimum_size.x = 510
+	invitation_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	invitation_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	invitation_title.add_theme_font_size_override("font_size", 24)
+	stack.add_child(invitation_title)
+	var details := Label.new()
+	details.text = "정답이면 동점 비교 점수 +%d점 · 쉬어도 감점은 없어요." % GameManager.SPECTATOR_QUIZ_BONUS_SCORE
+	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	details.add_theme_color_override("font_color", UI.TEXT_MUTED)
+	details.add_theme_font_size_override("font_size", 18)
+	stack.add_child(details)
+	invitation_timer = Label.new()
+	invitation_timer.add_theme_color_override("font_color", UI.TEAL)
+	invitation_timer.add_theme_font_size_override("font_size", 18)
+	invitation_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stack.add_child(invitation_timer)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 12)
+	stack.add_child(actions)
+	join_button = _invite_action(actions, "함께 풀기", _join_quiz, true)
+	skip_button = _invite_action(actions, "이번엔 쉬기", _skip_quiz)
+	bag_button = _invite_action(actions, "가방 · 건설 도감", _open_bag)
+	invitation.hide()
+	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	quiz_skip_button = _invite_action(panel, "이번엔 쉬기", _skip_quiz)
+	quiz_skip_button.position = Vector2(24, 20)
+	quiz_bag_button = _invite_action(panel, "가방 · 건설 도감", _open_bag)
+	quiz_bag_button.position = Vector2(728, 20)
+
 func _exploration_has_ended() -> bool:
 	return GameManager.open_market_active or GameManager.village_construction_active or bool(GameManager.get_team_plan_state().get("active", false)) or str(GameManager.get_energy_trial_state().get("phase", "")) in ["day", "night", "complete"] or GameManager.current_state == GameManager.TurnState.GAME_OVER
 
 
 func _process(delta: float) -> void:
+	if invitation.visible:
+		invitation_timer.text = timer_label.text
 	# Also handle a network state snapshot arriving before its transition event.
 	if visible and _exploration_has_ended():
 		cancel_quiz()
@@ -136,7 +261,11 @@ func restore_online_quiz() -> void:
 	if _exploration_has_ended():
 		cancel_quiz()
 		return
-	if visible and target_player_idx == GameManager.active_quiz_player_idx and current_quiz == GameManager.active_quiz_data:
+	if (visible or spectator_skipped) and target_player_idx == GameManager.active_quiz_player_idx and current_quiz == GameManager.active_quiz_data:
+		if spectator_skipped:
+			if not GameManager.active_spectator_quiz_attempts.has(_local_player_index()):
+				NetworkManager.request_spectator_skip(target_player_idx)
+			return
 		_sync_quiz_window()
 		if spectator_mode and not private_spectator_choice.is_empty() and not GameManager.active_spectator_quiz_attempts.has(_local_player_index()):
 			NetworkManager.request_spectator_guess(target_player_idx, private_spectator_choice)
@@ -178,6 +307,8 @@ func display_quiz(player_idx: int, quiz_data: Dictionary) -> void:
 	if NetworkManager.is_online and GameManager.active_quiz_time_remaining > 0.0:
 		timer_seconds = minf(timer_seconds, maxf(0.0, GameManager.active_quiz_time_remaining - 1.0))
 	spectator_elapsed = 0.0
+	spectator_joined = false
+	spectator_skipped = false
 	spectator_stage = -1
 	spectator_failsafe_requested = false
 	spectator_guess_submitted = false
@@ -214,9 +345,11 @@ func display_quiz(player_idx: int, quiz_data: Dictionary) -> void:
 	_build_choice_buttons(spectator_mode and not _can_submit_spectator_guess())
 	# 모든 콘텐츠를 구성한 다음 팝업을 노출해 빈 화면이 한 프레임 보이지 않게 합니다.
 	visible = true
-	if (is_active or _can_submit_spectator_guess()) and choice_container.get_child_count() > 0:
-		choice_container.get_child(0).grab_focus()
+	invitation_title.text = "%s님의 퀴즈에 함께할까요?" % player_name
+	invitation_timer.text = timer_label.text
 	_sync_quiz_window()
+	_refresh_quiz_surface()
+	_focus_quiz()
 	panel.modulate = Color(1, 1, 1, 0)
 	panel.scale = Vector2(0.96, 0.96)
 	panel.pivot_offset = panel.size * 0.5
@@ -230,7 +363,13 @@ func _sync_quiz_window() -> void:
 	if not visible or result_visible or current_quiz.is_empty() or target_player_idx != GameManager.active_quiz_player_idx:
 		return
 	if spectator_mode and GameManager.active_spectator_quiz_attempts.has(_local_player_index()):
+		if not GameManager.active_spectator_quiz_attempts[_local_player_index()]:
+			spectator_skipped = true
+			hide()
+			return
+		spectator_joined = true
 		spectator_guess_submitted = true
+		_refresh_quiz_surface()
 		for child in choice_container.get_children(): child.disabled = true
 		explanation_label.text = "내 답안을 제출했어요. 함께 확인할 때까지 비공개예요."
 	if GameManager.quiz_collecting_peers:
@@ -376,6 +515,9 @@ func cancel_quiz() -> void:
 	quiz_display_token += 1
 	is_active = false
 	spectator_mode = false
+	spectator_joined = false
+	spectator_skipped = false
+	invitation.hide()
 	spectator_failsafe_requested = false
 	spectator_guess_submitted = false
 	spectator_guess_correct = false
@@ -438,6 +580,9 @@ func _get_ai_think_seconds() -> float:
 
 
 func _on_game_quiz_resolved(player_idx: int, is_correct: bool) -> void:
+	if player_idx == target_player_idx and spectator_mode and not spectator_joined:
+		cancel_quiz()
+		return
 	if not visible or player_idx != target_player_idx:
 		return
 	if not spectator_mode:
@@ -507,9 +652,10 @@ func _can_submit_spectator_guess() -> bool:
 
 
 func _on_spectator_choice_pressed(choice: String) -> void:
-	if not _can_submit_spectator_guess():
+	if not spectator_joined or not panel.visible or not _can_submit_spectator_guess():
 		return
 	spectator_guess_submitted = true
+	quiz_skip_button.hide()
 	private_spectator_choice = choice
 	_reveal_selected_answer(choice)
 	explanation_label.text = "내 답안을 제출했어요. 함께 확인할 때까지 비공개예요."
@@ -543,6 +689,7 @@ func _show_result(is_correct: bool, prefix: String = "", should_submit_result: b
 	is_active = false
 	spectator_mode = false
 	result_visible = true
+	_refresh_quiz_surface()
 	choice_container.visible = false
 	_set_result_layout(true)
 	for child in choice_container.get_children():
@@ -592,7 +739,7 @@ func _show_result(is_correct: bool, prefix: String = "", should_submit_result: b
 	timer_label.text = "해설 읽기 · %d초" % ceili(result_seconds_remaining)
 	next_button.text = "다음 · 부품 고르기" if is_correct and local_result else "다음"
 	next_button.visible = true
-	next_button.grab_focus()
+	if panel.visible: next_button.grab_focus()
 
 
 static func result_reading_seconds(quiz: Dictionary, grade: int = 5) -> float:
@@ -613,6 +760,14 @@ func _dismiss_result() -> void:
 func close_top_overlay() -> bool:
 	if result_visible and visible:
 		_dismiss_result()
+		return true
+	if visible and spectator_mode and not spectator_guess_submitted:
+		if spectator_joined:
+			spectator_joined = false
+			_refresh_quiz_surface()
+			_focus_quiz()
+		else:
+			_skip_quiz()
 		return true
 	return false
 

@@ -1616,7 +1616,7 @@ func _refresh_goal_progress() -> void:
 		"grid_balance": progress = "균형 유지 %d/2 · 평균 차이 %.1f MW" % [mini(2, goal_correct), float(_learning_metrics_snapshot().get("average_gap", 0.0))]
 		"standby_hunt": progress = "대기전력 차단 %d/2 · 올바른 선택 %d%% / 목표 60%%" % [mini(2, goal_correct), accuracy]
 		"hydro_gate": progress = "높은 수위에서 발전 %d/1 · 닫아 물 모으기 %d/1" % [mini(1, goal_correct), mini(1, int(stats.get("hydro_managed_closures", 0)))]
-		"energy_sort": progress = "첫 선택 성공 %d/2 · 올바른 분류 %d%% / 목표 60%%" % [mini(2, goal_correct), accuracy]
+		"energy_sort": progress = "첫 선택 성공 %d/3 · 올바른 분류 %d%% / 목표 60%%" % [mini(3, goal_correct), accuracy]
 		"battery_relay": progress = "저장한 전기를 부족할 때 공급 %d/1" % mini(1, goal_correct)
 		"eco_commute": progress = "2명 이상 함께 학교 하차 %d/1" % mini(1, goal_correct)
 		"heat_leak": progress = "열린 창문 닫기 %d/2 · 올바른 선택 %d%% / 목표 60%%" % [mini(2, goal_correct), accuracy]
@@ -1640,6 +1640,7 @@ func _learning_metrics_snapshot() -> Dictionary:
 	if is_instance_valid(hydro_arcade):
 		metrics["generated_kwh"] = float(hydro_arcade.get("generated_kwh"))
 		metrics["overflowed"] = bool(hydro_arcade.get("overflowed"))
+		metrics["hydro_supplies"] = hydro_arcade.get("city_supply").deliveries
 		metrics["hydro_closures"] = int(hydro_arcade.get("managed_closures"))
 	if is_instance_valid(commute_arcade):
 		metrics["delivered_total"] = int(commute_arcade.get("delivered_total"))

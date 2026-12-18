@@ -2,6 +2,13 @@ extends SceneTree
 
 var failures: Array[String] = []
 
+# Slow players can now clear both storms. Force an actual missed second
+# opening so the overflow reward test does not depend on a random mistake.
+class MissedStormRival extends HydroGateRun3D:
+	func _tap_selected_gate() -> void:
+		if elapsed < 20.0:
+			super._tap_selected_gate()
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -136,16 +143,20 @@ func _run() -> void:
 		if game_id == "grid_balance":
 			_expect(score > 224 and score <= 3000, "AI 그리드 점수도 평균 간격 기준으로 계산해야 합니다.")
 			_expect(score == SmartGridBalance3D.score_for_average_gap(float(stats["grid_average_gap"])), "AI 그리드 점수는 실제로 적분한 평균 오차에 일치해야 합니다.")
-	var overflow_samples := 0
+	var missed := MissedStormRival.new()
+	var storm_rng := RandomNumberGenerator.new()
+	storm_rng.seed = 15939
+	var flooded := missed.simulate_rival(0, storm_rng)
+	_expect(flooded.overflowed and missed.elapsed >= 20.0 and flooded.score > 0, "두 번째 폭우에 개방을 놓친 AI가 발전 후 범람해야 합니다.")
+	_expect(flooded.correct == 0 and flooded.closures == 0 and not gm.has_minigame_goal_actions("hydro_gate", flooded.score, {"correct": flooded.correct, "hydro_managed_closures": flooded.closures}), "범람 직전까지 쌓은 발전 기록으로 목표 보상을 받지 않아야 합니다.")
+	missed.free()
 	for sample_seed in range(60):
 		for ai_idx in [2, 3]:
 			gm.active_minigame = {"id": "hydro_gate", "seed": sample_seed}
 			var hydro_score: int = gm._generate_ai_minigame_score(ai_idx)
 			var hydro_stats: Dictionary = gm._last_ai_minigame_stats
 			if bool(hydro_stats.get("hydro_overflowed", false)):
-				overflow_samples += 1
 				_expect(hydro_stats["correct"] == 0 and hydro_stats["hydro_managed_closures"] == 0 and not gm.has_minigame_goal_actions("hydro_gate", hydro_score, hydro_stats), "범람한 수력 AI는 사람과 동일하게 학습 목표 보상을 받을 수 없습니다.")
-	_expect(overflow_samples > 0, "수력 범람 회귀가 실제 범람하는 AI 사례도 포함해야 합니다.")
 	var late_closes := 0
 	for sample_seed in range(60):
 		gm.active_minigame = {"id": "heat_leak", "seed": sample_seed}

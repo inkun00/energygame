@@ -10,7 +10,7 @@ static func goal_requirement(game_id: String) -> String:
 		"grid_balance": return "수요에 맞춰 조절하고 작은 차이를 1초씩, 2번 지켜요."
 		"standby_hunt": return "대기 기기만 2번 이상 골라요. 선택의 60% 이상을 맞혀요."
 		"hydro_gate": return "수위 70% 이상에서 열어 발전하고, 다시 닫아 물을 모아요."
-		"energy_sort": return "처음 선택을 2번 이상 맞혀요. 선택의 60% 이상을 맞혀요."
+		"energy_sort": return "처음 선택을 3번 이상 맞혀요. 선택의 60% 이상을 맞혀요."
 		"battery_relay": return "먼저 저장한 전기를 흐릴 때 도시로 1번 보내요."
 		"eco_commute": return "2명 이상 함께 태워 학교에 1번 내려줘요."
 		"heat_leak": return "열린 창문을 2번 이상 골라요. 선택의 60% 이상을 맞혀요."
@@ -39,6 +39,8 @@ static func live_line(game_id: String, success: bool, points: int, count_correct
 			if not success and points == 48:
 				return "사용 중인 기기는 그대로 두고 대기 중인 기기를 찾아요."
 		"hydro_gate":
+			if success and points >= 100:
+				return "도시가 필요한 출력을 1.5초 지켰어요!"
 			if success and points > 0:
 				return "낙차로 터빈을 돌려 누적 %.1f kWh를 만들었어요." % float(metrics.get("generated_kwh", 0.0))
 			if not success:
@@ -86,7 +88,8 @@ static func result_lines(game_id: String, metrics: Dictionary) -> Dictionary:
 			next_action = "사용 중인 기기는 두고 대기 중인 플러그를 찾으세요."
 		"hydro_gate":
 			evidence = "터빈 전기 %.1f kWh · %s" % [float(metrics.get("generated_kwh", 0.0)), "댐 범람" if bool(metrics.get("overflowed", false)) else "범람 없음"]
-			next_action = "수위와 비 예보를 봐요. 물이 높을 때 열고, 줄면 닫아 모아요."
+			evidence += " · 도시 공급 %d회" % int(metrics.get("hydro_supplies", 0))
+			next_action = "하단에서 시작해 폭우엔 상단, 비가 잦아들면 중단에서 발전해요."
 		"energy_sort":
 			evidence = "처음 선택 정답 %d회 · 첫 선택 %d회" % [int(metrics.get("correct", 0)), int(metrics.get("first_sort_attempts", metrics.get("attempts", 0)))]
 			next_action = "틀린 물건은 이유를 읽고 다시 골라요. 다시 고친 답은 연습이에요."

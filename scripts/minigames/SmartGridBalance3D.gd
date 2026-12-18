@@ -112,6 +112,8 @@ func setup(player_data: Dictionary, game_seed: int) -> void:
 	demand = float(rng.randi_range(5, 8) * 10)
 	demand_target = demand
 	supply = 50.0
+	phase_index = 0
+	balance_combo = 0
 	gap_integral = 0.0
 	measurement_time = 0.0
 	ever_adjusted = false
@@ -508,6 +510,16 @@ func finalize_balance_score() -> int:
 		balance_score_finalized = true
 	return final_balance_score
 
+# Pick only changes that can actually occur. At a boundary, an event must
+# still move the target beyond two overlapping tolerance bands.
+static func next_event(source: RandomNumberGenerator, target: float) -> Dictionary:
+	var choices: Array[Dictionary] = []
+	for event in DEMAND_EVENTS:
+		var next := target + float(event["delta"])
+		if next >= 30.0 and next <= 110.0:
+			choices.append(event)
+	return choices[source.randi_range(0, choices.size() - 1)]
+
 func _start_demand_phase(initial: bool) -> void:
 	if not initial and phase_adjusted and not phase_scored:
 		arcade_event.emit(0, false, "공급이 적으면 올리고, 많으면 내려요. 다음 변화에서 다시 해봐요.", false)
@@ -519,15 +531,9 @@ func _start_demand_phase(initial: bool) -> void:
 	if initial:
 		current_event = "도시 전력망 가동"
 		return
-	var event: Dictionary = DEMAND_EVENTS[rng.randi_range(0, DEMAND_EVENTS.size() - 1)]
-	var previous_target := demand_target
-	demand_target = clampf(demand_target + float(event["delta"]), 30.0, 110.0)
-	if is_equal_approx(previous_target, demand_target):
-		# Keeping an already adjusted supply is the correct action when demand stays put.
-		phase_adjusted = ever_adjusted
-		current_event = "%s · 수요는 이미 한계예요. 지금 균형을 지켜요." % str(event["label"])
-		return
-	var actual_change := roundi(demand_target - previous_target)
+	var event := next_event(rng, demand_target)
+	var actual_change := int(event["delta"])
+	demand_target += actual_change
 	current_event = "%s  %s%d MW" % [str(event["label"]), "+" if actual_change >= 0 else "", actual_change]
 
 func _update_city_visuals(delta: float, difference: float, balanced: bool) -> void:

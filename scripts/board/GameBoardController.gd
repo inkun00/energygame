@@ -204,6 +204,7 @@ func _ready() -> void:
 	# Recovery still changes the ruined village into a green village below.
 	VISUAL_STYLE.prepare_imported(world3d)
 	viewport_container.gui_input.connect(_on_board_gui_input)
+	quiz_modal.bind_planner(hud.adventure_planner)
 	if hud.has_signal("board_zoom_requested"):
 		hud.connect("board_zoom_requested", _zoom_board)
 	_build_board_overview_button()

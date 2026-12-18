@@ -141,6 +141,10 @@ static func phase_for_time(seconds: float, round_seed: int = 1) -> Dictionary:
 		cursor -= span
 	return {"index": 0, "sunny": true, "remaining": float(profile[0]), "demand": 1}
 
+# Credit only energy still needed before solar generation resumes.
+static func needs_delivery(phase: Dictionary, reserve: float) -> bool:
+	return not phase.sunny and reserve + 0.00001 < float(phase.remaining) * float(phase.demand) * 0.22
+
 static func is_sunny_at(seconds: float, round_seed: int = 1) -> bool:
 	return bool(phase_for_time(seconds, round_seed)["sunny"])
 
@@ -348,7 +352,16 @@ func _process(delta: float) -> void:
 	_update_visuals()
 
 func _try_station_action() -> void:
-	if hero_x <= SOLAR_X + STATION_REACH and cargo == 0 and is_sunny_at(elapsed, game_seed) and battery_units < BATTERY_CAPACITY:
+	var phase := phase_for_time(elapsed, game_seed)
+	var needed := needs_delivery(phase, city_energy_remaining)
+	if absf(hero_x - BATTERY_X) <= STATION_REACH and cargo == 2 and not needed:
+		# Returning an existing unit is not another storage or delivery action.
+		cargo = 0
+		battery_units += 1
+		interaction_cooldown = 0.23
+		notice = "남은 전기를 배터리에 돌려놓았어요."
+		notice_remaining = 1.2
+	elif hero_x <= SOLAR_X + STATION_REACH and cargo == 0 and phase.sunny and battery_units < BATTERY_CAPACITY:
 		cargo = 1
 		pickup_time = 0.26
 		motion.mark(&"collect", solar_light.position, hero.position, 0.26, 1)
@@ -365,7 +378,7 @@ func _try_station_action() -> void:
 		arcade_event.emit(STORE_POINTS, true, "남는 전기 1칸을 배터리에 저장. 흐릴 때 도시로 보내요.", false)
 		_flash(Color("67f7b145"))
 		interaction_cooldown = 0.23
-	elif absf(hero_x - BATTERY_X) <= STATION_REACH and cargo == 0 and not is_sunny_at(elapsed, game_seed) and battery_units > 0:
+	elif absf(hero_x - BATTERY_X) <= STATION_REACH and cargo == 0 and needed and battery_units > 0:
 		cargo = 2
 		pickup_time = 0.26
 		motion.mark(&"collect", battery_cells[battery_units - 1].position, hero.position, 0.26, 2)
@@ -374,8 +387,8 @@ func _try_station_action() -> void:
 		notice_remaining = 1.5
 		interaction_cooldown = 0.23
 	elif hero_x >= CITY_X - STATION_REACH and cargo == 2:
-		if is_sunny_at(elapsed, game_seed):
-			notice = "지금은 햇빛으로 충분해요. 저장 전기는 흐릴 때 보내요."
+		if not needed:
+			notice = "다음 햇빛까지 충분해요. 전기를 가운데 배터리로 돌려놓아요." if not phase.sunny else "햇빛이 충분해요. 전기를 가운데 배터리로 돌려놓아요."
 			notice_remaining = 1.5
 			return
 		cargo = 0
@@ -432,6 +445,7 @@ func _update_visuals() -> void:
 	var phase_info := phase_for_time(elapsed, game_seed)
 	var sunny := bool(phase_info["sunny"])
 	var flow := get_flow_stage()
+	var needed := needs_delivery(phase_info, city_energy_remaining)
 	var active_step := 0 if flow == "collect" else (1 if flow in ["charge", "stored"] else (2 if flow in ["discharge", "supply", "hold"] else -1))
 	var step_texts := ["① 햇빛 · 전기 받기", "② 충전 → 저장 %d칸" % battery_units, "③ 구름 · 도시 공급" if sunny else "③ 도시 저장 %.1f칸 · %.1f초" % [city_energy_remaining,get_city_supply_seconds()]]
 	for index in range(flow_step_labels.size()):
@@ -464,7 +478,7 @@ func _update_visuals() -> void:
 	for index in range(transfer_pulses.size()):
 		var pulse := transfer_pulses[index]
 		var show_charging := cargo == 1 or charging_remaining > 0.0
-		var show_supply := (cargo == 2 and not sunny) or supply_remaining > 0.0
+		var show_supply := (cargo == 2 and needed) or supply_remaining > 0.0
 		pulse.visible = show_charging or show_supply
 		if pulse.visible:
 			var progress := fposmod(visual_time * 1.2 + float(index) / 4.0, 1.0)
@@ -474,13 +488,18 @@ func _update_visuals() -> void:
 	phase_label.add_theme_color_override("font_color", Color("ffe386") if sunny else Color("b8ecff"))
 	phase_timer_label.text = "%s까지 %.1f초" % ["구름" if sunny else "햇빛", float(phase_info["remaining"])]
 	charge_label.text = "배터리  %d / %d칸" % [battery_units, BATTERY_CAPACITY]
-	cargo_label.text = "운반: %s" % ("남는 전기 → 배터리" if cargo == 1 else ("저장 전기 → 도시" if cargo == 2 else "없음"))
-	if notice_remaining > 0.0:
+	var destination := "저장 전기 → 도시" if needed else "저장 전기 → 배터리"
+	cargo_label.text = "운반: %s" % ("남는 전기 → 배터리" if cargo == 1 else (destination if cargo == 2 else "없음"))
+	if cargo == 2 and not needed:
+		instruction_label.text = "가운데 배터리로 돌아가 전기를 돌려놓아요."
+	elif not sunny and not needed and cargo == 0:
+		instruction_label.text = "다음 햇빛까지 충분해요. 왼쪽에서 다음 충전을 준비해요."
+	elif notice_remaining > 0.0:
 		instruction_label.text = notice
 	elif cargo == 1:
 		instruction_label.text = MINIGAME_INPUT.hint("battery_relay", "A/D 이동 · 가운데 배터리에 남는 전기를 넣으세요")
 	elif cargo == 2:
-		instruction_label.text = "지금은 전기가 충분해요. 흐릴 때까지 저장 전기를 아껴요." if sunny else MINIGAME_INPUT.hint("battery_relay", "A/D 이동 · 오른쪽 도시로 저장 전기를 보내세요")
+		instruction_label.text = MINIGAME_INPUT.hint("battery_relay", "A/D 이동 · 오른쪽 도시로 저장 전기를 보내세요")
 	elif sunny:
 		instruction_label.text = "배터리가 가득 찼어요. 구름이 올 때까지 기다리세요" if battery_units >= BATTERY_CAPACITY else MINIGAME_INPUT.hint("battery_relay", "A/D 이동 · 왼쪽 태양광에서 남는 전기를 가져오세요")
 	else:
@@ -494,7 +513,7 @@ func get_flow_stage() -> String:
 	if cargo == 1:
 		return "charge"
 	if cargo == 2:
-		return "hold" if is_sunny_at(elapsed, game_seed) else "discharge"
+		return "discharge" if needs_delivery(phase_for_time(elapsed, game_seed), city_energy_remaining) else "hold"
 	if charging_remaining > 0.0 or (is_sunny_at(elapsed, game_seed) and battery_units >= BATTERY_CAPACITY):
 		return "stored"
 	if not is_sunny_at(elapsed, game_seed):

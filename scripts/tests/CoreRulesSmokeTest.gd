@@ -704,6 +704,9 @@ func _test_other_player_quiz_observation() -> void:
 	quiz_modal.display_quiz(1, quiz)
 	_expect(quiz_modal.visible and quiz_modal.spectator_mode, "다른 플레이어의 퀴즈는 관전 모드로 표시되어야 합니다.")
 	_expect("문제 풀이" in quiz_modal.title_label.text, "관전 퀴즈에 풀이 중인 플레이어가 표시되어야 합니다.")
+	_expect(quiz_modal.invitation.visible and not quiz_modal.panel.visible, "참여하기 전에는 초대만 표시해야 합니다.")
+	quiz_modal.join_button.pressed.emit()
+	_expect(quiz_modal.panel.visible and not quiz_modal.invitation.visible, "함께 풀기를 누르면 문제와 보기를 엽니다.")
 	for child in quiz_modal.choice_container.get_children():
 		if child is Button:
 			_expect(not child.disabled, "다른 플레이어가 답하기 전에는 관전자가 보너스 답안을 선택할 수 있어야 합니다.")

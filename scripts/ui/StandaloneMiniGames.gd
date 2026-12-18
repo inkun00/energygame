@@ -13,7 +13,7 @@ const PREVIEWS := {
 	"wind_rhythm": "발전하다 돌풍에서는 멈춰요",
 	"grid_balance": "도시 수요에 전기 공급을 맞춰요",
 	"standby_hunt": "안 쓰는 기기의 전원을 꺼요",
-	"hydro_gate": "물을 모아 수문을 열고 닫아요",
+	"hydro_gate": "비에 맞춰 수문을 바꿔요",
 	"energy_sort": "다시 얻는 에너지원을 찾아요",
 	"battery_relay": "전기를 저장해 흐릴 때 공급해요",
 	"eco_commute": "학생을 태우고 학교에 멈춰요",
